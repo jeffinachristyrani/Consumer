@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import config from '../data/config.default.json';
 import products from '../data/products.public.json';
-import { apiSaveGameProgress, fetchMyProgress } from '../services/submissionService';
 import { calculateBasketSummary } from '../utils/pricing';
-import { useAuth } from './authStore';
 import { BasketContext } from './useBasket';
 
 const STORAGE_KEY = 'smart_cart_basket_v1';
@@ -43,21 +41,16 @@ function loadInitialStartedAt() {
 }
 
 export function BasketProvider({ children, mission = config.defaultMission }) {
-  const { user, profile, existingSubmission, isFirebaseConfigured } = useAuth();
   const [items, setItems] = useState(loadInitialItems);
   const [startedAt, setStartedAt] = useState(loadInitialStartedAt);
   const [lastAddedToast, setLastAddedToast] = useState(null);
-  const [syncStatus, setSyncStatus] = useState('local'); // 'local' | 'saving' | 'saved' | 'offline'
-  const hydratedUidRef = useRef(null);
-  const saveTimerRef = useRef(null);
 
-  // Local fast recovery backup (never treated as permanent competition record)
   useEffect(() => {
     try {
       const compact = items.map((i) => ({ sku: i.product.sku, bundleQty: i.bundleQty }));
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
     } catch {
-      // Ignore privacy mode issues
+      // Ignore storage quota issues
     }
   }, [items]);
 
@@ -69,57 +62,6 @@ export function BasketProvider({ children, mission = config.defaultMission }) {
       // Ignore storage issues
     }
   }, [startedAt]);
-
-  // Recover server-persisted progress when participant signs in / refreshes
-  useEffect(() => {
-    if (!user || !isFirebaseConfigured || hydratedUidRef.current === user.uid) return;
-    if (profile?.hasSubmitted || existingSubmission) {
-      hydratedUidRef.current = user.uid;
-      return;
-    }
-
-    let active = true;
-    fetchMyProgress(user.uid)
-      .then((serverProgress) => {
-        if (!active) return;
-        hydratedUidRef.current = user.uid;
-        if (serverProgress?.serverStartedAtMs) {
-          setStartedAt(serverProgress.serverStartedAtMs);
-        }
-        if (serverProgress?.items?.length > 0) {
-          const restored = hydrateItems(serverProgress.items);
-          setItems((curr) => (curr.length > 0 ? curr : restored));
-          setSyncStatus('saved');
-        }
-      })
-      .catch(() => {
-        hydratedUidRef.current = user.uid;
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [user, profile?.hasSubmitted, existingSubmission, isFirebaseConfigured]);
-
-  // Debounced auto-save to Firestore via Cloud Function (server owns startedAt!)
-  useEffect(() => {
-    if (!user || !isFirebaseConfigured || profile?.hasSubmitted || existingSubmission) {
-      return undefined;
-    }
-    if (items.length === 0 && !startedAt) return undefined;
-
-    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(() => {
-      setSyncStatus('saving');
-      apiSaveGameProgress(items)
-        .then(() => setSyncStatus('saved'))
-        .catch(() => setSyncStatus('offline'));
-    }, 850);
-
-    return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    };
-  }, [items, startedAt, user, isFirebaseConfigured, profile?.hasSubmitted, existingSubmission]);
 
   useEffect(() => {
     if (!lastAddedToast) return undefined;
@@ -133,7 +75,7 @@ export function BasketProvider({ children, mission = config.defaultMission }) {
 
   const getElapsedSeconds = () => {
     if (!startedAt) return 0;
-    return Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+    return Math.max(1, Math.round((Date.now() - startedAt) / 1000));
   };
 
   const addItem = (product, bundleQty = 1) => {
@@ -177,6 +119,11 @@ export function BasketProvider({ children, mission = config.defaultMission }) {
     setItems([]);
   };
 
+  const resetRun = () => {
+    setItems([]);
+    setStartedAt(null);
+  };
+
   const summary = useMemo(
     () => calculateBasketSummary(items, mission.budget, mission.requiredCategories),
     [items, mission.budget, mission.requiredCategories]
@@ -192,7 +139,6 @@ export function BasketProvider({ children, mission = config.defaultMission }) {
     mission,
     summary,
     startedAt,
-    syncStatus,
     ensureSessionStarted,
     getElapsedSeconds,
     lastAddedToast,
@@ -201,6 +147,7 @@ export function BasketProvider({ children, mission = config.defaultMission }) {
     updateQuantity,
     removeItem,
     clearBasket,
+    resetRun,
     getProductQty,
   };
 

@@ -3,28 +3,23 @@ import { Link } from 'react-router-dom';
 import { ArrowLeftIcon, BasketIcon, CloseIcon, SearchIcon, ShieldIcon } from '../components/common/Icons';
 import { useAuth } from '../context/authStore';
 import { exportAdminReportToExcel } from '../services/exportService';
-import { ADMIN_EMAIL_PLACEHOLDER, isFirebaseConfigured } from '../services/firebase';
-import { fetchAdminDashboardData } from '../services/submissionService';
+import {
+  adminDeletePlayer,
+  adminResetPlayerScore,
+  fetchAdminDashboardData,
+} from '../services/submissionService';
+import { ADMIN_EMAIL_PLACEHOLDER, isSupabaseConfigured } from '../services/supabase';
 import { formatDisplayDate, formatDuration, formatINR } from '../utils/formatting';
 
 const RATING_KEYS = ['Green', 'Blue', 'Lavender', 'Yellow', 'Red'];
 const PAGE_SIZE = 20;
 
 export function AdminPage() {
-  const {
-    user,
-    isAdmin,
-    loading: authLoading,
-    requestAdminSignInOtp,
-    completeAdminSignInOtp,
-    logout,
-  } = useAuth();
+  const { user, isAdmin, loading: authLoading, signInAdmin, signOutAdmin } = useAuth();
 
-  // Admin OTP Login Form State (separate from participant registration!)
+  // Supabase Email + Password Admin Login Form
   const [adminEmail, setAdminEmail] = useState('');
-  const [adminOtp, setAdminOtp] = useState('');
-  const [adminStep, setAdminStep] = useState('email');
-  const [adminAuthMsg, setAdminAuthMsg] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
   const [adminAuthErr, setAdminAuthErr] = useState('');
   const [adminBusy, setAdminBusy] = useState(false);
 
@@ -38,25 +33,26 @@ export function AdminPage() {
   const [dashboardData, setDashboardData] = useState(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState('');
+  const [actionMsg, setActionMsg] = useState('');
   const [selectedSubmission, setSelectedSubmission] = useState(null);
   const [selectedParticipant, setSelectedParticipant] = useState(null);
 
   const loadData = useCallback(async () => {
-    if (!isAdmin || !isFirebaseConfigured) return;
+    if (!isAdmin || !isSupabaseConfigured) return;
     setDataLoading(true);
     setDataError('');
     try {
       const payload = await fetchAdminDashboardData();
       setDashboardData(payload);
     } catch (err) {
-      setDataError(err?.message || 'Unable to load admin dashboard data from the server.');
+      setDataError(err?.message || 'Unable to load player records from Supabase.');
     } finally {
       setDataLoading(false);
     }
   }, [isAdmin]);
 
   useEffect(() => {
-    if (!isAdmin || !isFirebaseConfigured) return undefined;
+    if (!isAdmin || !isSupabaseConfigured) return undefined;
     let active = true;
     fetchAdminDashboardData()
       .then((payload) => {
@@ -67,7 +63,7 @@ export function AdminPage() {
       })
       .catch((err) => {
         if (active) {
-          setDataError(err?.message || 'Unable to load admin dashboard data from the server.');
+          setDataError(err?.message || 'Unable to load player records from Supabase.');
         }
       })
       .finally(() => {
@@ -78,10 +74,10 @@ export function AdminPage() {
     };
   }, [isAdmin]);
 
-  const submissionsByUid = useMemo(() => {
+  const submissionsById = useMemo(() => {
     const map = new Map();
     for (const s of dashboardData?.submissions || []) {
-      map.set(s.uid || s.submissionId, s);
+      map.set(s.id, s);
     }
     return map;
   }, [dashboardData?.submissions]);
@@ -93,25 +89,22 @@ export function AdminPage() {
       if (statusFilter === 'pending' && p.hasSubmitted) return false;
       if (!q) return true;
       return (
-        String(p.fullName || p.displayName || '').toLowerCase().includes(q) ||
+        String(p.fullName || '').toLowerCase().includes(q) ||
         String(p.rollNumber || '').toLowerCase().includes(q) ||
         String(p.email || '').toLowerCase().includes(q)
       );
     });
 
     if (sortBy === 'name') {
-      return [...list].sort((a, b) =>
-        String(a.fullName || '').localeCompare(String(b.fullName || ''))
-      );
+      return [...list].sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || '')));
     }
     if (sortBy === 'roll') {
-      return [...list].sort((a, b) =>
-        String(a.rollNumber || '').localeCompare(String(b.rollNumber || ''))
-      );
+      return [...list].sort((a, b) => String(a.rollNumber || '').localeCompare(String(b.rollNumber || '')));
     }
-    return [...list].sort((a, b) =>
-      String(b.registeredAt || '').localeCompare(String(a.registeredAt || ''))
-    );
+    if (sortBy === 'score') {
+      return [...list].sort((a, b) => Number(b.score ?? -999) - Number(a.score ?? -999));
+    }
+    return [...list].sort((a, b) => String(b.registeredAt || '').localeCompare(String(a.registeredAt || '')));
   }, [dashboardData?.participants, searchQuery, statusFilter, sortBy]);
 
   const filteredSubmissions = useMemo(() => {
@@ -121,26 +114,16 @@ export function AdminPage() {
       if (statusFilter === 'invalid' && s.isValid) return false;
       if (!q) return true;
       return (
-        String(s.fullName || s.displayName || '').toLowerCase().includes(q) ||
+        String(s.fullName || '').toLowerCase().includes(q) ||
         String(s.rollNumber || '').toLowerCase().includes(q) ||
         String(s.email || '').toLowerCase().includes(q)
       );
     });
 
-    if (sortBy === 'points') {
-      return [...list].sort((a, b) => Number(b.totalPoints || 0) - Number(a.totalPoints || 0));
-    }
-    if (sortBy === 'time') {
-      return [...list].sort(
-        (a, b) => Number(a.completionTimeSec || 0) - Number(b.completionTimeSec || 0)
-      );
-    }
-    if (sortBy === 'bill') {
-      return [...list].sort((a, b) => Number(a.finalBill || 0) - Number(b.finalBill || 0));
-    }
-    return [...list].sort((a, b) =>
-      String(b.submittedAt || '').localeCompare(String(a.submittedAt || ''))
-    );
+    if (sortBy === 'points') return [...list].sort((a, b) => Number(b.totalPoints || 0) - Number(a.totalPoints || 0));
+    if (sortBy === 'time') return [...list].sort((a, b) => Number(a.completionTimeSec || 0) - Number(b.completionTimeSec || 0));
+    if (sortBy === 'bill') return [...list].sort((a, b) => Number(a.finalBill || 0) - Number(b.finalBill || 0));
+    return [...list].sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
   }, [dashboardData?.submissions, searchQuery, statusFilter, sortBy]);
 
   const activeLeaderboard = dashboardData?.leaderboard || [];
@@ -155,42 +138,57 @@ export function AdminPage() {
     setPage(1);
   };
 
-  const handleRequestAdminOtp = async (e) => {
+  const handleAdminLogin = async (e) => {
     e.preventDefault();
     setAdminAuthErr('');
-    setAdminAuthMsg('');
-    if (!adminEmail.trim()) {
-      setAdminAuthErr('Enter your authorised administrator email.');
+    if (!adminEmail.trim() || !adminPassword) {
+      setAdminAuthErr('Enter your admin email and password.');
       return;
     }
     setAdminBusy(true);
     try {
-      const res = await requestAdminSignInOtp({ email: adminEmail.trim() });
-      setAdminStep('otp');
-      setAdminAuthMsg(res?.message || 'Admin verification code sent.');
+      await signInAdmin(adminEmail.trim(), adminPassword);
+      setAdminPassword('');
     } catch (err) {
-      setAdminAuthErr(err?.message || 'Unable to send admin verification code.');
+      setAdminAuthErr(err?.message || 'Admin sign-in failed.');
     } finally {
       setAdminBusy(false);
     }
   };
 
-  const handleVerifyAdminOtp = async (e) => {
-    e.preventDefault();
-    setAdminAuthErr('');
-    if (!/^\d{6}$/.test(adminOtp.trim())) {
-      setAdminAuthErr('Enter the 6-digit verification code.');
-      return;
-    }
-    setAdminBusy(true);
+  const handleResetScore = async (playerRow) => {
+    const ok = window.confirm(
+      `Reset the saved first score for ${playerRow.fullName} (${playerRow.rollNumber})? Their next submission will count as their first score.`
+    );
+    if (!ok) return;
+    setActionMsg('');
+    setDataError('');
     try {
-      await completeAdminSignInOtp({ email: adminEmail.trim(), otp: adminOtp.trim() });
-      setAdminOtp('');
-      setAdminStep('email');
+      await adminResetPlayerScore(playerRow.id);
+      setActionMsg(`Reset score for ${playerRow.fullName}.`);
+      setSelectedParticipant(null);
+      setSelectedSubmission(null);
+      await loadData();
     } catch (err) {
-      setAdminAuthErr(err?.message || 'Invalid verification code.');
-    } finally {
-      setAdminBusy(false);
+      setDataError(err?.message || 'Could not reset score.');
+    }
+  };
+
+  const handleDeletePlayer = async (playerRow) => {
+    const ok = window.confirm(
+      `Permanently DELETE ${playerRow.fullName} (${playerRow.rollNumber} / ${playerRow.email}) from Supabase?`
+    );
+    if (!ok) return;
+    setActionMsg('');
+    setDataError('');
+    try {
+      await adminDeletePlayer(playerRow.id);
+      setActionMsg(`Deleted record for ${playerRow.fullName}.`);
+      setSelectedParticipant(null);
+      setSelectedSubmission(null);
+      await loadData();
+    } catch (err) {
+      setDataError(err?.message || 'Could not delete player.');
     }
   };
 
@@ -217,7 +215,7 @@ export function AdminPage() {
                 SMART CART Admin
               </div>
               <div className="brand-mark__sub" style={{ fontSize: '0.7rem' }}>
-                Consumer Club Management Console
+                Supabase Player &amp; Score Console
               </div>
             </span>
           </div>
@@ -230,7 +228,7 @@ export function AdminPage() {
             </button>
           )}
           {user && (
-            <button type="button" className="sc-btn sc-btn--sm sc-btn--ghost" onClick={logout}>
+            <button type="button" className="sc-btn sc-btn--sm sc-btn--ghost" onClick={signOutAdmin}>
               Logout ({user.email})
             </button>
           )}
@@ -244,28 +242,22 @@ export function AdminPage() {
       <div className="admin-page">
         {header}
         <div className="admin-gate">
-          <h2>Verifying administrator credentials…</h2>
+          <h2>Checking administrator session…</h2>
         </div>
       </div>
     );
   }
 
-  if (!isFirebaseConfigured) {
+  if (!isSupabaseConfigured) {
     return (
       <div className="admin-page">
         {header}
         <div className="admin-gate">
           <ShieldIcon size={40} />
-          <h1>Admin Console Locked</h1>
+          <h1>Supabase Not Configured</h1>
           <p style={{ color: 'var(--ink-700)' }}>
-            Admin access uses a separate server-verified Email OTP flow checked against the <code>ADMIN_EMAILS</code> allowlist and Firebase custom claims (<code>admin: true, role: &apos;admin&apos;</code>).
+            Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> to <code>.env</code> and run <code>supabase/schema.sql</code> + <code>supabase/seed-scoring.sql</code> in Supabase SQL Editor.
           </p>
-          <pre className="code-block">
-{`firebase functions:secrets:set ADMIN_EMAILS
-# e.g. ${ADMIN_EMAIL_PLACEHOLDER}
-node scripts/seed-firebase.mjs
-node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
-          </pre>
           <Link to="/" className="sc-btn sc-btn--butter">
             <BasketIcon size={18} />
             Back to SMART CART
@@ -281,77 +273,50 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
         {header}
         <div className="admin-gate">
           <ShieldIcon size={42} />
-          <h1>{user && !isAdmin ? 'Admin Access Required' : 'Administrator Sign-In'}</h1>
+          <h1>Administrator Sign-In</h1>
           <p style={{ color: 'var(--ink-700)' }}>
-            {user && !isAdmin
-              ? `Signed in as ${user.email}, which does not have administrator permissions.`
-              : 'Enter an authorised administrator email address to receive a one-time verification code (OTP).'}
+            Sign in with your Supabase Auth admin account (email must be listed in <code>public.admin_users</code>).
           </p>
 
-          {adminStep === 'email' ? (
-            <form onSubmit={handleRequestAdminOtp} style={{ width: '100%', display: 'grid', gap: 12, textAlign: 'left' }}>
-              <div>
-                <label htmlFor="admin-email-input" className="field-label">
-                  Authorised Admin Email
-                </label>
-                <input
-                  id="admin-email-input"
-                  type="email"
-                  className="field-input"
-                  placeholder={ADMIN_EMAIL_PLACEHOLDER}
-                  value={adminEmail}
-                  onChange={(e) => setAdminEmail(e.target.value)}
-                />
-              </div>
-              {adminAuthErr && (
-                <div className="checkout-notice checkout-notice--warn">{adminAuthErr}</div>
-              )}
-              <button type="submit" className="sc-btn sc-btn--primary" disabled={adminBusy}>
-                {adminBusy ? 'Sending OTP…' : 'Send Admin OTP'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyAdminOtp} style={{ width: '100%', display: 'grid', gap: 12, textAlign: 'left' }}>
-              {adminAuthMsg && (
-                <div className="checkout-notice checkout-notice--ok">{adminAuthMsg}</div>
-              )}
-              <div>
-                <label htmlFor="admin-otp-input" className="field-label">
-                  6-Digit Admin Verification Code
-                </label>
-                <input
-                  id="admin-otp-input"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  className="field-input otp-input"
-                  placeholder="000000"
-                  value={adminOtp}
-                  onChange={(e) => setAdminOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  autoFocus
-                />
-              </div>
-              {adminAuthErr && (
-                <div className="checkout-notice checkout-notice--warn">{adminAuthErr}</div>
-              )}
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button
-                  type="button"
-                  className="sc-btn sc-btn--ghost"
-                  onClick={() => {
-                    setAdminStep('email');
-                    setAdminOtp('');
-                    setAdminAuthErr('');
-                  }}
-                >
-                  Change Email
-                </button>
-                <button type="submit" className="sc-btn sc-btn--primary" style={{ flex: 1 }} disabled={adminBusy}>
-                  {adminBusy ? 'Verifying…' : 'Verify & Open Admin'}
-                </button>
-              </div>
-            </form>
-          )}
+          <form onSubmit={handleAdminLogin} style={{ width: '100%', display: 'grid', gap: 12, textAlign: 'left' }}>
+            <div>
+              <label htmlFor="admin-email" className="field-label">Admin Email</label>
+              <input
+                id="admin-email"
+                type="email"
+                className="field-input"
+                placeholder={ADMIN_EMAIL_PLACEHOLDER}
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                autoComplete="username"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-password" className="field-label">Password</label>
+              <input
+                id="admin-password"
+                type="password"
+                className="field-input"
+                placeholder="Enter password"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </div>
+            {adminAuthErr && (
+              <div className="checkout-notice checkout-notice--warn">{adminAuthErr}</div>
+            )}
+            <button type="submit" className="sc-btn sc-btn--primary" disabled={adminBusy}>
+              {adminBusy ? 'Signing in…' : 'Sign In to Admin'}
+            </button>
+          </form>
+
+          <pre className="code-block">
+{`-- In Supabase SQL Editor:
+insert into public.admin_users (email)
+values ('${ADMIN_EMAIL_PLACEHOLDER}')
+on conflict (email) do nothing;`}
+          </pre>
         </div>
       </div>
     );
@@ -375,10 +340,11 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
         {dataError && (
           <div className="checkout-notice checkout-notice--warn" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
             <span>{dataError}</span>
-            <button type="button" className="sc-btn sc-btn--sm" onClick={loadData}>
-              Retry
-            </button>
+            <button type="button" className="sc-btn sc-btn--sm" onClick={loadData}>Retry</button>
           </div>
+        )}
+        {actionMsg && (
+          <div className="checkout-notice checkout-notice--ok">{actionMsg}</div>
         )}
 
         {/* Controls */}
@@ -391,7 +357,7 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
               Complete Leaderboard ({activeLeaderboard.length})
             </button>
             <button type="button" role="tab" aria-selected={activeTab === 'participants'} className={`aisle-tab ${activeTab === 'participants' ? 'aisle-tab--active' : ''}`} onClick={() => changeTab('participants')}>
-              Participants ({dashboardData?.participants?.length ?? 0})
+              All Players ({dashboardData?.participants?.length ?? 0})
             </button>
             <button type="button" role="tab" aria-selected={activeTab === 'submissions'} className={`aisle-tab ${activeTab === 'submissions' ? 'aisle-tab--active' : ''}`} onClick={() => changeTab('submissions')}>
               Submissions ({dashboardData?.submissions?.length ?? 0})
@@ -408,19 +374,19 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
           <>
             <section className="kpi-grid" aria-label="Dashboard overview metrics">
               <div className="kpi-card kpi-card--sage">
-                <span className="kpi-card__label">Registered Participants</span>
+                <span className="kpi-card__label">Registered Players</span>
                 <span className="kpi-card__value">{stats.totalParticipants}</span>
-                <span className="kpi-card__hint">Verified @mepcoeng.ac.in accounts</span>
+                <span className="kpi-card__hint">Unique email &amp; roll number</span>
               </div>
               <div className="kpi-card kpi-card--butter">
-                <span className="kpi-card__label">Completed Submissions</span>
+                <span className="kpi-card__label">First Scores Saved</span>
                 <span className="kpi-card__value">{stats.totalSubmissions}</span>
-                <span className="kpi-card__hint">{stats.pendingParticipants} pending / incomplete</span>
+                <span className="kpi-card__hint">{stats.pendingParticipants} pending</span>
               </div>
               <div className="kpi-card kpi-card--peach">
                 <span className="kpi-card__label">Valid Submissions</span>
                 <span className="kpi-card__value">{stats.validSubmissions}</span>
-                <span className="kpi-card__hint">{stats.invalidSubmissions} over-budget / invalid</span>
+                <span className="kpi-card__hint">{stats.invalidSubmissions} over-budget / incomplete</span>
               </div>
               <div className="kpi-card kpi-card--sky">
                 <span className="kpi-card__label">Highest Score</span>
@@ -434,7 +400,7 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
                 <div>
                   <h2 style={{ fontSize: '1.35rem' }}>Current Top Five</h2>
                   <p style={{ fontSize: '0.86rem', color: 'var(--ink-500)', fontWeight: 700 }}>
-                    Ranked by highest points first, then shortest validated completion time
+                    Ranked by highest first score, then shortest completion time
                   </p>
                 </div>
                 <button type="button" className="sc-btn sc-btn--sm sc-btn--butter" onClick={() => changeTab('leaderboard')}>
@@ -446,18 +412,14 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
                   <thead>
                     <tr>
                       <th>Rank</th>
-                      <th>Participant</th>
-                      <th>Points</th>
-                      <th>Completion Time</th>
+                      <th>Name</th>
+                      <th>Score</th>
+                      <th>Time</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(dashboardData?.topFive || []).length === 0 ? (
-                      <tr>
-                        <td colSpan={4} style={{ textAlign: 'center', padding: 28, color: 'var(--ink-500)' }}>
-                          No qualifying submissions yet.
-                        </td>
-                      </tr>
+                      <tr><td colSpan={4} style={{ textAlign: 'center', padding: 28, color: 'var(--ink-500)' }}>No qualifying submissions yet.</td></tr>
                     ) : (
                       dashboardData.topFive.map((row) => (
                         <tr key={row.rank}>
@@ -482,10 +444,10 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
               <div>
                 <h2 style={{ fontSize: '1.35rem' }}>Complete Leaderboard</h2>
                 <p style={{ fontSize: '0.86rem', color: 'var(--ink-500)', fontWeight: 700 }}>
-                  Full ranked participant list — (1) Highest Points, (2) Shortest Validated Time
+                  All submitted players — (1) Highest First Score, (2) Shortest Time
                 </p>
               </div>
-              <button type="button" className="sc-btn sc-btn--sm sc-btn--butter" onClick={handleExport} disabled={!dashboardData}>
+              <button type="button" className="sc-btn sc-btn--sm sc-btn--butter" onClick={handleExport}>
                 Download .xlsx
               </button>
             </div>
@@ -494,44 +456,29 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
                 <thead>
                   <tr>
                     <th>Rank</th>
-                    <th>Participant</th>
+                    <th>Name</th>
                     <th>Roll No.</th>
-                    <th>Points</th>
-                    <th>Completion Time</th>
+                    <th>Mail ID</th>
+                    <th>Score</th>
+                    <th>Time</th>
                     <th>Final Bill</th>
                     <th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activeLeaderboard.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--ink-500)' }}>
-                        No submissions yet.
-                      </td>
-                    </tr>
+                    <tr><td colSpan={8} style={{ textAlign: 'center', padding: 32, color: 'var(--ink-500)' }}>No submissions yet.</td></tr>
                   ) : (
                     slicePage(activeLeaderboard).map((row) => (
-                      <tr key={row.submissionId || row.uid}>
-                        <td>
-                          {row.rank ? (
-                            <span className={`rank-badge ${row.rank <= 3 ? `rank-badge--${row.rank}` : ''}`}>{row.rank}</span>
-                          ) : (
-                            <span className="status-pill status-pill--invalid">—</span>
-                          )}
-                        </td>
-                        <td>
-                          <strong>{row.fullName || row.displayName}</strong>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-500)' }}>{row.email}</div>
-                        </td>
-                        <td>{row.rollNumber || '—'}</td>
+                      <tr key={row.id}>
+                        <td>{row.rank ? <span className={`rank-badge ${row.rank <= 3 ? `rank-badge--${row.rank}` : ''}`}>{row.rank}</span> : <span className="status-pill status-pill--invalid">—</span>}</td>
+                        <td><strong>{row.fullName}</strong></td>
+                        <td>{row.rollNumber}</td>
+                        <td>{row.email}</td>
                         <td><strong>{row.totalPoints} pts</strong></td>
                         <td>{formatDuration(row.completionTimeSec)}</td>
                         <td>{formatINR(row.finalBill)}</td>
-                        <td>
-                          <span className={`status-pill ${row.isValid ? 'status-pill--valid' : 'status-pill--invalid'}`}>
-                            {row.status}
-                          </span>
-                        </td>
+                        <td><span className={`status-pill ${row.isValid ? 'status-pill--valid' : 'status-pill--invalid'}`}>{row.status}</span></td>
                       </tr>
                     ))
                   )}
@@ -548,25 +495,26 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
           </section>
         )}
 
-        {/* PARTICIPANTS TAB */}
+        {/* ALL PLAYERS TAB */}
         {activeTab === 'participants' && (
           <section className="admin-table-card">
             <div className="admin-table-card__head">
-              <h2 style={{ fontSize: '1.35rem' }}>Registered Participants</h2>
+              <h2 style={{ fontSize: '1.35rem' }}>All Players</h2>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <div className="search-box">
                   <SearchIcon size={16} className="search-box__icon" />
                   <input type="search" className="search-box__input" placeholder="Search name, roll, email…" value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }} />
                 </div>
-                <select className="admin-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} aria-label="Filter participants">
-                  <option value="all">All Statuses</option>
+                <select className="admin-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+                  <option value="all">All</option>
                   <option value="submitted">Submitted</option>
                   <option value="pending">Pending</option>
                 </select>
-                <select className="admin-select" value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort participants">
+                <select className="admin-select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
                   <option value="default">Newest First</option>
+                  <option value="score">Highest Score</option>
                   <option value="name">Name (A–Z)</option>
-                  <option value="roll">Roll Number</option>
+                  <option value="roll">Roll No.</option>
                 </select>
               </div>
             </div>
@@ -574,43 +522,33 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th>Full Name</th>
+                    <th>Name</th>
                     <th>Roll No.</th>
-                    <th>College Email</th>
+                    <th>Mail ID</th>
+                    <th>Score</th>
+                    <th>Time</th>
+                    <th>Status</th>
                     <th>Registered</th>
-                    <th>Verified</th>
-                    <th>Participation</th>
-                    <th>Action</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredParticipants.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--ink-500)' }}>
-                        No matching participants found.
-                      </td>
-                    </tr>
+                    <tr><td colSpan={8} style={{ textAlign: 'center', padding: 32, color: 'var(--ink-500)' }}>No matching players found.</td></tr>
                   ) : (
                     slicePage(filteredParticipants).map((p) => (
-                      <tr key={p.uid}>
-                        <td><strong>{p.fullName || p.displayName}</strong></td>
-                        <td>{p.rollNumber || '—'}</td>
+                      <tr key={p.id}>
+                        <td><strong>{p.fullName}</strong></td>
+                        <td>{p.rollNumber}</td>
                         <td>{p.email}</td>
+                        <td>{p.hasSubmitted ? <strong>{p.totalPoints} pts</strong> : '—'}</td>
+                        <td>{p.hasSubmitted ? formatDuration(p.completionTimeSec) : '—'}</td>
+                        <td><span className={`status-pill ${p.hasSubmitted ? (p.isValid ? 'status-pill--valid' : 'status-pill--invalid') : 'status-pill--pending'}`}>{p.status}</span></td>
                         <td>{p.registeredAt ? formatDisplayDate(p.registeredAt.slice(0, 10)) : '—'}</td>
                         <td>
-                          <span className={`status-pill ${p.emailVerified ? 'status-pill--valid' : 'status-pill--pending'}`}>
-                            {p.verificationStatus || (p.emailVerified ? 'Verified' : 'Pending')}
-                          </span>
-                        </td>
-                        <td>
-                          <span className={`status-pill ${p.hasSubmitted ? 'status-pill--valid' : 'status-pill--pending'}`}>
-                            {p.hasSubmitted ? 'Submitted' : p.participationStatus || 'Registered'}
-                          </span>
-                        </td>
-                        <td>
-                          <button type="button" className="sc-btn sc-btn--sm" onClick={() => setSelectedParticipant(p)}>
-                            Details
-                          </button>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button type="button" className="sc-btn sc-btn--sm" onClick={() => setSelectedParticipant(p)}>Manage</button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -619,7 +557,7 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
               </table>
             </div>
             <div className="pagination-bar">
-              <span>Page {page} of {totalPagesFor(filteredParticipants.length)} ({filteredParticipants.length} participants)</span>
+              <span>Page {page} of {totalPagesFor(filteredParticipants.length)} ({filteredParticipants.length} players)</span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="sc-btn sc-btn--sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</button>
                 <button type="button" className="sc-btn sc-btn--sm" disabled={page >= totalPagesFor(filteredParticipants.length)} onClick={() => setPage((p) => p + 1)}>Next</button>
@@ -632,20 +570,20 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
         {activeTab === 'submissions' && (
           <section className="admin-table-card">
             <div className="admin-table-card__head">
-              <h2 style={{ fontSize: '1.35rem' }}>Submissions &amp; Score Audit</h2>
+              <h2 style={{ fontSize: '1.35rem' }}>Submissions Audit</h2>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <div className="search-box">
                   <SearchIcon size={16} className="search-box__icon" />
                   <input type="search" className="search-box__input" placeholder="Search name, roll, email…" value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }} />
                 </div>
-                <select className="admin-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} aria-label="Filter submissions">
+                <select className="admin-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
                   <option value="all">All</option>
                   <option value="valid">Valid Only</option>
-                  <option value="invalid">Invalid / Over Budget</option>
+                  <option value="invalid">Over Budget / Incomplete</option>
                 </select>
-                <select className="admin-select" value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort submissions">
+                <select className="admin-select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
                   <option value="default">Most Recent</option>
-                  <option value="points">Highest Points</option>
+                  <option value="points">Highest Score</option>
                   <option value="time">Shortest Time</option>
                   <option value="bill">Lowest Bill</option>
                 </select>
@@ -655,8 +593,8 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th>Participant</th>
-                    <th>Points</th>
+                    <th>Player</th>
+                    <th>Score</th>
                     <th>Time</th>
                     <th>Final Bill</th>
                     <th>Ratings</th>
@@ -666,19 +604,13 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
                 </thead>
                 <tbody>
                   {filteredSubmissions.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--ink-500)' }}>
-                        No matching submissions found.
-                      </td>
-                    </tr>
+                    <tr><td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--ink-500)' }}>No matching submissions found.</td></tr>
                   ) : (
                     slicePage(filteredSubmissions).map((s) => (
-                      <tr key={s.submissionId || s.uid}>
+                      <tr key={s.id}>
                         <td>
-                          <strong>{s.fullName || s.displayName}</strong>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-500)' }}>
-                            {s.rollNumber ? `${s.rollNumber} • ` : ''}{s.email}
-                          </div>
+                          <strong>{s.fullName}</strong>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-500)' }}>{s.rollNumber} • {s.email}</div>
                         </td>
                         <td><strong>{s.totalPoints} pts</strong></td>
                         <td>{formatDuration(s.completionTimeSec)}</td>
@@ -686,22 +618,12 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
                         <td>
                           <div className="rating-strip">
                             {RATING_KEYS.map((rk) => (
-                              <span key={rk} className={`rating-chip rating-chip--${rk}`}>
-                                {rk[0]}:{s.ratingCounts?.[rk] ?? 0}
-                              </span>
+                              <span key={rk} className={`rating-chip rating-chip--${rk}`}>{rk[0]}:{s.ratingCounts?.[rk] ?? 0}</span>
                             ))}
                           </div>
                         </td>
-                        <td>
-                          <span className={`status-pill ${s.isValid ? 'status-pill--valid' : 'status-pill--invalid'}`}>
-                            {s.status}
-                          </span>
-                        </td>
-                        <td>
-                          <button type="button" className="sc-btn sc-btn--sm" onClick={() => setSelectedSubmission(s)}>
-                            Inspect
-                          </button>
-                        </td>
+                        <td><span className={`status-pill ${s.isValid ? 'status-pill--valid' : 'status-pill--invalid'}`}>{s.status}</span></td>
+                        <td><button type="button" className="sc-btn sc-btn--sm" onClick={() => setSelectedSubmission(s)}>Inspect</button></td>
                       </tr>
                     ))
                   )}
@@ -719,73 +641,86 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
         )}
       </main>
 
-      {/* Participant Detail Modal */}
+      {/* Player Management Modal */}
       {selectedParticipant && (
         <div className="modal-backdrop" onClick={() => setSelectedParticipant(null)}>
-          <div className="inspect-modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="inspect-modal__close" onClick={() => setSelectedParticipant(null)} aria-label="Close participant modal">
+          <div className="inspect-modal" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="inspect-modal__close" onClick={() => setSelectedParticipant(null)} aria-label="Close modal">
               <CloseIcon size={18} />
             </button>
-            <h2 style={{ fontSize: '1.5rem', paddingRight: 36 }}>{selectedParticipant.fullName || selectedParticipant.displayName}</h2>
+            <h2 style={{ fontSize: '1.5rem', paddingRight: 36 }}>{selectedParticipant.fullName}</h2>
             <p style={{ color: 'var(--ink-500)', fontWeight: 700 }}>{selectedParticipant.email}</p>
 
             <div className="inspect-grid" style={{ marginTop: 14 }}>
               <div className="inspect-field">
                 <div className="inspect-field__label">Roll Number</div>
-                <div className="inspect-field__value">{selectedParticipant.rollNumber || '—'}</div>
+                <div className="inspect-field__value">{selectedParticipant.rollNumber}</div>
               </div>
               <div className="inspect-field">
-                <div className="inspect-field__label">Verification</div>
-                <div className="inspect-field__value">{selectedParticipant.verificationStatus || 'Verified'}</div>
+                <div className="inspect-field__label">Status</div>
+                <div className="inspect-field__value">{selectedParticipant.status}</div>
               </div>
               <div className="inspect-field">
-                <div className="inspect-field__label">Participation</div>
-                <div className="inspect-field__value">{selectedParticipant.participationStatus || 'Registered'}</div>
+                <div className="inspect-field__label">First Score</div>
+                <div className="inspect-field__value">
+                  {selectedParticipant.hasSubmitted ? `${selectedParticipant.totalPoints} pts` : 'Not submitted'}
+                </div>
               </div>
               <div className="inspect-field">
-                <div className="inspect-field__label">Submission</div>
-                <div className="inspect-field__value">{selectedParticipant.hasSubmitted ? 'Submitted' : 'Pending'}</div>
+                <div className="inspect-field__label">Time</div>
+                <div className="inspect-field__value">
+                  {selectedParticipant.hasSubmitted ? formatDuration(selectedParticipant.completionTimeSec) : '—'}
+                </div>
               </div>
             </div>
 
-            {submissionsByUid.get(selectedParticipant.uid) && (
-              <div style={{ marginTop: 16 }}>
+            <div style={{ marginTop: 18, display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {selectedParticipant.hasSubmitted && (
+                  <button type="button" className="sc-btn sc-btn--sm sc-btn--butter" onClick={() => handleResetScore(selectedParticipant)}>
+                    Reset First Score
+                  </button>
+                )}
+                <button type="button" className="sc-btn sc-btn--sm sc-btn--danger" onClick={() => handleDeletePlayer(selectedParticipant)}>
+                  Delete Player
+                </button>
+              </div>
+              {submissionsById.get(selectedParticipant.id) && (
                 <button
                   type="button"
-                  className="sc-btn sc-btn--primary"
+                  className="sc-btn sc-btn--sm sc-btn--primary"
                   onClick={() => {
-                    const sub = submissionsByUid.get(selectedParticipant.uid);
+                    const sub = submissionsById.get(selectedParticipant.id);
                     setSelectedParticipant(null);
                     setSelectedSubmission(sub);
                   }}
                 >
-                  Open Complete Submission
+                  Inspect Cart
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Submission Cart & Score Breakdown Modal */}
+      {/* Submission Cart & Breakdown Modal */}
       {selectedSubmission && (
         <div className="modal-backdrop" onClick={() => setSelectedSubmission(null)}>
           <div className="inspect-modal" style={{ maxWidth: 920 }} onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="inspect-modal__close" onClick={() => setSelectedSubmission(null)} aria-label="Close submission modal">
+            <button type="button" className="inspect-modal__close" onClick={() => setSelectedSubmission(null)} aria-label="Close modal">
               <CloseIcon size={18} />
             </button>
             <h2 style={{ fontSize: '1.5rem', paddingRight: 36 }}>
-              {selectedSubmission.fullName || selectedSubmission.displayName} — Complete Audit
+              {selectedSubmission.fullName} — Submission Audit
             </h2>
             <p style={{ color: 'var(--ink-500)', fontWeight: 700 }}>
-              {selectedSubmission.rollNumber ? `${selectedSubmission.rollNumber} • ` : ''}
-              {selectedSubmission.email}
-              {selectedSubmission.submittedAt ? ` • Submitted: ${selectedSubmission.submittedAt.replace('T', ' ').slice(0, 19)} UTC` : ''}
+              {selectedSubmission.rollNumber} • {selectedSubmission.email}
+              {selectedSubmission.submittedAt ? ` • Submitted: ${selectedSubmission.submittedAt.replace('T', ' ').slice(0, 19)}` : ''}
             </p>
 
             <div className="inspect-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
               <div className="inspect-field">
-                <div className="inspect-field__label">Total Points</div>
+                <div className="inspect-field__label">First Score</div>
                 <div className="inspect-field__value">{selectedSubmission.totalPoints} pts</div>
               </div>
               <div className="inspect-field">
@@ -795,7 +730,7 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
                 </div>
               </div>
               <div className="inspect-field">
-                <div className="inspect-field__label">Completion Time</div>
+                <div className="inspect-field__label">Time</div>
                 <div className="inspect-field__value">{formatDuration(selectedSubmission.completionTimeSec)}</div>
               </div>
               <div className="inspect-field">
@@ -836,7 +771,7 @@ node scripts/grant-admin.mjs ${ADMIN_EMAIL_PLACEHOLDER}`}
                       </td>
                       <td>{item.linePacks}</td>
                       <td>{formatINR(item.sellingPricePerPack)}</td>
-                      <td>{item.mrpPerPack !== null ? formatINR(item.mrpPerPack) : 'Not printed'}</td>
+                      <td>{item.mrpPerPack !== null && item.mrpPerPack !== undefined ? formatINR(item.mrpPerPack) : 'Not printed'}</td>
                       <td>{formatINR(item.lineTotal)}</td>
                       <td>
                         <span className={`rating-chip rating-chip--${item.rating}`}>

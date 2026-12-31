@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { ALLOWED_EMAIL_DOMAIN } from '../services/firebase';
+import { ALLOWED_EMAIL_DOMAIN } from '../services/supabase';
 
 export const AuthContext = createContext(null);
 

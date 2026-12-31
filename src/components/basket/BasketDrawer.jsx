@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/authStore';
 import { useBasket } from '../../context/useBasket';
-import { apiSaveGameProgress, submitOfficialCart } from '../../services/submissionService';
+import { apiSubmitFirstScore } from '../../services/submissionService';
 import { formatCompactPack, formatDuration, formatINR } from '../../utils/formatting';
 import { getLinePackCount, getLineTotal, getPacksPerSelection } from '../../utils/pricing';
 import { getProductImage } from '../../utils/productAssets';
@@ -13,25 +13,24 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
     items,
     mission,
     summary,
-    syncStatus,
     updateQuantity,
     removeItem,
     clearBasket,
+    resetRun,
+    getElapsedSeconds,
   } = useBasket();
   const {
-    user,
-    profile,
-    existingSubmission,
+    player,
     openLoginModal,
-    refreshSubmissionStatus,
-    isFirebaseConfigured,
+    updatePlayerRecord,
+    isSupabaseConfigured,
     allowedDomain,
   } = useAuth();
 
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const [receipt, setReceipt] = useState(null);
+  const [resultPayload, setResultPayload] = useState(null);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -47,18 +46,12 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
 
   if (!isOpen) return null;
 
-  const alreadySubmitted = Boolean(existingSubmission || receipt);
-  const activeReceipt = receipt || existingSubmission;
+  const hasSavedFirstScore = Boolean(player?.has_submitted);
 
   const handleSubmitClick = () => {
     setSubmitError('');
+    setResultPayload(null);
 
-    if (alreadySubmitted) {
-      setShowSubmitModal(true);
-      return;
-    }
-
-    // Require completed mission before allowing submission
     if (!summary.isMissionComplete) {
       setSubmitError(
         `Complete all ${mission.requiredCategories.length} required mission items before submitting (${summary.missingCategories.length} still missing).`
@@ -66,11 +59,9 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
       return;
     }
 
-    // Require verified participant account (preserve basket while authenticating!)
-    if (!user) {
+    if (!player) {
       openLoginModal({
-        mode: 'register',
-        reason: `Register or sign in with your verified ${allowedDomain} email to submit your completed mission. Your basket is preserved.`,
+        reason: `Enter your name, roll number, and ${allowedDomain} email to save your score. Your basket and timer are preserved!`,
         onSuccess: () => {
           setShowSubmitModal(true);
         },
@@ -81,46 +72,44 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
     setShowSubmitModal(true);
   };
 
-  const handleConfirmOfficialSubmit = async () => {
+  const handleConfirmSubmit = async () => {
     setSubmitError('');
-    if (!user) {
-      openLoginModal({ mode: 'register', reason: 'Please verify your college email to submit.' });
+    if (!player) {
+      openLoginModal({ reason: 'Enter your participant details to submit.' });
       return;
     }
-    if (!isFirebaseConfigured) {
+    if (!isSupabaseConfigured) {
       setSubmitError(
-        'Firebase backend is not configured yet. Deploy Firestore rules, Cloud Functions, and SMTP secrets to record official submissions.'
+        'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in your .env file.'
       );
-      return;
-    }
-    if (!summary.isMissionComplete) {
-      setSubmitError('Please add all required mission items before submitting.');
-      return;
-    }
-    if (alreadySubmitted) {
-      setSubmitError('An official submission has already been recorded for this participant.');
       return;
     }
 
     setSubmitting(true);
     try {
-      // Flush latest basket state before locking official submission
-      await apiSaveGameProgress(items).catch(() => {});
-      // Server recalculates prices, offers, points, validity & completion time!
-      const result = await submitOfficialCart({ items });
-      setReceipt(result);
-      await refreshSubmissionStatus(result);
-    } catch (err) {
-      const code = err?.code || '';
-      if (code.includes('already-exists')) {
-        setSubmitError('An official submission has already been recorded for this email/roll number.');
-        await refreshSubmissionStatus();
-      } else {
-        setSubmitError(err?.message || 'Submission failed. Please retry — duplicate submissions are blocked safely.');
+      const res = await apiSubmitFirstScore({
+        name: player.name,
+        rollNo: player.roll_no,
+        email: player.email,
+        items,
+        completionTimeSec: getElapsedSeconds(),
+      });
+      setResultPayload(res);
+      if (res?.saved_record) {
+        updatePlayerRecord(res.saved_record);
       }
+    } catch (err) {
+      setSubmitError(err?.message || 'Could not submit score. Please try again.');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handlePlayAgain = () => {
+    resetRun();
+    setResultPayload(null);
+    setShowSubmitModal(false);
+    onClose();
   };
 
   return (
@@ -140,9 +129,6 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
               <p style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--ink-500)' }}>
                 {summary.totalPacks} pack{summary.totalPacks === 1 ? '' : 's'} •{' '}
                 {summary.requiredCovered.length}/{mission.requiredCategories.length} mission items
-                {user && syncStatus === 'saved' ? ' • Progress saved' : ''}
-                {user && syncStatus === 'saving' ? ' • Saving…' : ''}
-                {user && syncStatus === 'offline' ? ' • Offline backup' : ''}
               </p>
             </div>
           </div>
@@ -157,11 +143,10 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
         </div>
 
         <div className="basket-drawer__body">
-          {alreadySubmitted && activeReceipt && (
-            <div className="checkout-notice checkout-notice--ok">
-              <strong>Official submission recorded.</strong> Points:{' '}
-              <strong>{activeReceipt.totalPoints ?? '—'}</strong> • Time:{' '}
-              {formatDuration(activeReceipt.completionTimeSec)} ({activeReceipt.status}).
+          {hasSavedFirstScore && (
+            <div className="checkout-notice checkout-notice--info">
+              First score locked: <strong>{player.score} pts</strong> in{' '}
+              <strong>{formatDuration(player.completion_time_sec)}</strong>. You can keep playing for practice anytime!
             </div>
           )}
 
@@ -200,7 +185,6 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
                         className="sc-btn sc-btn--sm sc-btn--ghost"
                         style={{ padding: 5, border: 'none' }}
                         onClick={() => removeItem(product.sku)}
-                        disabled={alreadySubmitted}
                         aria-label={`Remove ${product.brand}`}
                       >
                         <TrashIcon size={15} />
@@ -213,7 +197,6 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
                           type="button"
                           className="qty-stepper__btn"
                           style={{ width: 26, height: 26 }}
-                          disabled={alreadySubmitted}
                           onClick={() => updateQuantity(product.sku, bundleQty - 1)}
                           aria-label={`Decrease quantity of ${product.brand}`}
                         >
@@ -226,7 +209,6 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
                           type="button"
                           className="qty-stepper__btn"
                           style={{ width: 26, height: 26 }}
-                          disabled={alreadySubmitted}
                           onClick={() => updateQuantity(product.sku, bundleQty + 1)}
                           aria-label={`Increase quantity of ${product.brand}`}
                         >
@@ -286,10 +268,10 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
             </div>
           )}
 
-          {!summary.isOverBudget && summary.isMissionComplete && !alreadySubmitted && (
+          {!summary.isOverBudget && summary.isMissionComplete && (
             <div className="checkout-notice checkout-notice--ok" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <CheckIcon size={15} />
-              All {mission.requiredCategories.length} mission items ready for official submission!
+              All {mission.requiredCategories.length} mission items ready!
             </div>
           )}
 
@@ -301,7 +283,7 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
             <button
               type="button"
               className="sc-btn sc-btn--ghost"
-              disabled={items.length === 0 || alreadySubmitted}
+              disabled={items.length === 0}
               onClick={clearBasket}
             >
               Clear
@@ -310,17 +292,17 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
               type="button"
               className="sc-btn sc-btn--primary"
               style={{ flex: 1 }}
-              disabled={items.length === 0 && !alreadySubmitted}
+              disabled={items.length === 0}
               onClick={handleSubmitClick}
             >
               <ShieldIcon size={16} />
-              {alreadySubmitted
-                ? 'View Confirmation'
-                : !summary.isMissionComplete
+              {!summary.isMissionComplete
                 ? `Complete Mission (${summary.requiredCovered.length}/${mission.requiredCategories.length})`
-                : user
-                ? 'Submit Official Cart'
-                : 'Verify & Submit'}
+                : hasSavedFirstScore
+                ? 'Score Practice Run'
+                : player
+                ? 'Submit First Score'
+                : 'Enter Details & Submit'}
             </button>
           </div>
         </div>
@@ -335,7 +317,7 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
             setShowSubmitModal(false);
           }}
         >
-          <div className="inspect-modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+          <div className="inspect-modal" style={{ maxWidth: 530 }} onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               className="inspect-modal__close"
@@ -345,71 +327,104 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
               <CloseIcon size={18} />
             </button>
 
-            {alreadySubmitted && activeReceipt ? (
+            {resultPayload ? (
               <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingRight: 36 }}>
                   <span className="rules-check" style={{ width: 34, height: 34 }}>
                     <CheckIcon size={18} />
                   </span>
-                  <h2 style={{ fontSize: '1.5rem' }}>Submission Confirmed</h2>
+                  <h2 style={{ fontSize: '1.5rem' }}>
+                    {resultPayload.saved_as_first_score
+                      ? 'First Score Recorded!'
+                      : 'Practice Run Scored'}
+                  </h2>
                 </div>
-                <p style={{ marginTop: 8, color: 'var(--ink-700)', fontSize: '0.95rem' }}>
-                  Your shopping mission has been validated on the server and recorded once for{' '}
-                  <strong>{activeReceipt.email}</strong>.
-                </p>
 
-                <div className="inspect-grid" style={{ marginTop: 16 }}>
-                  <div className="inspect-field">
-                    <div className="inspect-field__label">Participant</div>
-                    <div className="inspect-field__value">{activeReceipt.fullName}</div>
-                  </div>
-                  <div className="inspect-field">
-                    <div className="inspect-field__label">Roll Number</div>
-                    <div className="inspect-field__value">{activeReceipt.rollNumber || '—'}</div>
-                  </div>
-                  <div className="inspect-field">
-                    <div className="inspect-field__label">Points Earned</div>
-                    <div className="inspect-field__value" style={{ fontSize: '1.25rem', color: 'var(--sage-800)' }}>
-                      {activeReceipt.totalPoints}
+                <div className={`checkout-notice ${resultPayload.saved_as_first_score ? 'checkout-notice--ok' : 'checkout-notice--info'}`} style={{ marginTop: 12 }}>
+                  {resultPayload.message}
+                </div>
+
+                {resultPayload.practice_run && (
+                  <div style={{ marginTop: 12 }}>
+                    <div className="inspect-field__label" style={{ marginBottom: 6 }}>This Practice Run</div>
+                    <div className="inspect-grid" style={{ marginTop: 0 }}>
+                      <div className="inspect-field">
+                        <div className="inspect-field__label">Practice Score</div>
+                        <div className="inspect-field__value">{resultPayload.practice_run.score} pts</div>
+                      </div>
+                      <div className="inspect-field">
+                        <div className="inspect-field__label">Practice Time</div>
+                        <div className="inspect-field__value">{formatDuration(resultPayload.practice_run.completion_time_sec)}</div>
+                      </div>
                     </div>
                   </div>
-                  <div className="inspect-field">
-                    <div className="inspect-field__label">Validated Time</div>
-                    <div className="inspect-field__value">{formatDuration(activeReceipt.completionTimeSec)}</div>
+                )}
+
+                <div style={{ marginTop: 14 }}>
+                  <div className="inspect-field__label" style={{ marginBottom: 6 }}>
+                    Official Saved First Score (Locked)
                   </div>
-                  <div className="inspect-field">
-                    <div className="inspect-field__label">Final Bill</div>
-                    <div className="inspect-field__value">{formatINR(activeReceipt.finalBill)}</div>
-                  </div>
-                  <div className="inspect-field">
-                    <div className="inspect-field__label">Status</div>
-                    <div className="inspect-field__value">{activeReceipt.status}</div>
+                  <div className="inspect-grid" style={{ marginTop: 0 }}>
+                    <div className="inspect-field">
+                      <div className="inspect-field__label">Player</div>
+                      <div className="inspect-field__value">{resultPayload.saved_record?.name}</div>
+                    </div>
+                    <div className="inspect-field">
+                      <div className="inspect-field__label">Roll Number</div>
+                      <div className="inspect-field__value">{resultPayload.saved_record?.roll_no}</div>
+                    </div>
+                    <div className="inspect-field">
+                      <div className="inspect-field__label">First Score</div>
+                      <div className="inspect-field__value" style={{ fontSize: '1.25rem', color: 'var(--sage-800)' }}>
+                        {resultPayload.saved_record?.score} pts
+                      </div>
+                    </div>
+                    <div className="inspect-field">
+                      <div className="inspect-field__label">Time</div>
+                      <div className="inspect-field__value">
+                        {formatDuration(resultPayload.saved_record?.completion_time_sec)}
+                      </div>
+                    </div>
+                    <div className="inspect-field">
+                      <div className="inspect-field__label">Final Bill</div>
+                      <div className="inspect-field__value">
+                        {formatINR(resultPayload.saved_record?.final_bill)}
+                      </div>
+                    </div>
+                    <div className="inspect-field">
+                      <div className="inspect-field__label">Status</div>
+                      <div className="inspect-field__value">{resultPayload.saved_record?.status}</div>
+                    </div>
                   </div>
                 </div>
 
-                <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-                  <Link to="/leaderboard" className="sc-btn sc-btn--butter" onClick={() => onClose()}>
-                    View Top-5 Leaderboard
-                  </Link>
-                  <button
-                    type="button"
-                    className="sc-btn sc-btn--primary"
-                    onClick={() => setShowSubmitModal(false)}
-                  >
-                    Done
+                <div style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <button type="button" className="sc-btn sc-btn--butter" onClick={handlePlayAgain}>
+                    Play Again (Practice)
                   </button>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <Link to="/leaderboard" className="sc-btn" onClick={() => onClose()}>
+                      Leaderboard
+                    </Link>
+                    <button type="button" className="sc-btn sc-btn--primary" onClick={() => setShowSubmitModal(false)}>
+                      Done
+                    </button>
+                  </div>
                 </div>
               </>
             ) : (
               <>
-                <h2 style={{ fontSize: '1.5rem', paddingRight: 36 }}>Confirm Official Submission</h2>
+                <h2 style={{ fontSize: '1.5rem', paddingRight: 36 }}>
+                  {hasSavedFirstScore ? 'Score Practice Run' : 'Confirm First Official Score'}
+                </h2>
                 <p style={{ marginTop: 6, color: 'var(--ink-700)', fontSize: '0.94rem' }}>
-                  Submitting as <strong>{profile?.fullName || user?.displayName}</strong>{' '}
-                  {profile?.rollNumber ? `(${profile.rollNumber})` : ''} — {user?.email}.
+                  Player: <strong>{player?.name}</strong> ({player?.roll_no}) — {player?.email}
                 </p>
 
                 <div className="checkout-notice checkout-notice--info" style={{ marginTop: 12 }}>
-                  Final points, prices, offers, budget check, and completion time are computed authoritatively on the server. Each participant may submit <strong>once</strong>.
+                  {hasSavedFirstScore
+                    ? 'Your first score is already locked in the database. Submitting now shows your practice score without changing your official record.'
+                    : 'Only your first score is stored in the leaderboard table. You can still play again anytime afterwards for practice!'}
                 </div>
 
                 <div className="inspect-grid" style={{ marginTop: 14 }}>
@@ -418,20 +433,14 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
                     <div className="inspect-field__value">{formatINR(summary.subtotal)}</div>
                   </div>
                   <div className="inspect-field">
-                    <div className="inspect-field__label">Budget Cap</div>
-                    <div className="inspect-field__value">{formatINR(mission.budget)}</div>
-                  </div>
-                  <div className="inspect-field" style={{ gridColumn: '1 / -1' }}>
-                    <div className="inspect-field__label">Mission Checklist</div>
-                    <div className="inspect-field__value">
-                      {summary.requiredCovered.length} / {mission.requiredCategories.length} categories covered
-                    </div>
+                    <div className="inspect-field__label">Elapsed Time</div>
+                    <div className="inspect-field__value">{formatDuration(getElapsedSeconds())}</div>
                   </div>
                 </div>
 
                 {summary.isOverBudget && (
                   <div className="checkout-notice checkout-notice--warn" style={{ marginTop: 12 }}>
-                    Warning: this basket exceeds the budget. You can still submit, but over-budget entries will not qualify for the leaderboard.
+                    Warning: this basket exceeds the {formatINR(mission.budget)} budget, so it will be recorded as Over Budget.
                   </div>
                 )}
 
@@ -442,20 +451,11 @@ export function BasketDrawer({ isOpen, onClose, categoriesByKey }) {
                 )}
 
                 <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                  <button
-                    type="button"
-                    className="sc-btn sc-btn--ghost"
-                    onClick={() => setShowSubmitModal(false)}
-                  >
+                  <button type="button" className="sc-btn sc-btn--ghost" onClick={() => setShowSubmitModal(false)}>
                     Back to Basket
                   </button>
-                  <button
-                    type="button"
-                    className="sc-btn sc-btn--primary"
-                    disabled={submitting}
-                    onClick={handleConfirmOfficialSubmit}
-                  >
-                    {submitting ? 'Validating on server…' : 'Confirm & Submit'}
+                  <button type="button" className="sc-btn sc-btn--primary" disabled={submitting} onClick={handleConfirmSubmit}>
+                    {submitting ? 'Scoring…' : hasSavedFirstScore ? 'Score Practice' : 'Submit First Score'}
                   </button>
                 </div>
               </>

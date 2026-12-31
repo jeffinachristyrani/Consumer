@@ -50,6 +50,7 @@ scripts/private/
 scripts/asset-manifest.json
 scripts/data-audit-report.json
 src/assets/products/product-catalogue.xlsx
+supabase/seed-scoring.sql
 
 # Temporary QA / sample extraction files & empty scripts
 scripts/sample-preview/

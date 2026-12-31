@@ -159,7 +159,7 @@ export function LandingPage({ onStartShopping }) {
                 </li>
                 <li>
                   <span className="rules-check"><CheckIcon size={14} /></span>
-                  <span>Register with your full name, roll number, and a verified <strong>@mepcoeng.ac.in</strong> email (via OTP) to submit officially.</span>
+                  <span>Enter your name, roll number, and <strong>@mepcoeng.ac.in</strong> email to record your first official score — you can replay anytime for practice!</span>
                 </li>
                 <li>
                   <span className="rules-check"><CheckIcon size={14} /></span>
@@ -193,7 +193,7 @@ export function LandingPage({ onStartShopping }) {
       <footer className="landing-footer">
         <div className="landing-footer__inner">
           <span>SMART CART — College Consumer Club Edition</span>
-          <span>100 fictional products • Email OTP verified @mepcoeng.ac.in submissions</span>
+          <span>100 fictional products • First score saved per @mepcoeng.ac.in email &amp; roll number</span>
         </div>
       </footer>
     </div>

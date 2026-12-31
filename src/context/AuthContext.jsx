@@ -1,229 +1,160 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithCustomToken, signOut } from 'firebase/auth';
-import { ALLOWED_EMAIL_DOMAIN, auth, isFirebaseConfigured } from '../services/firebase';
+import { ALLOWED_EMAIL_DOMAIN, isSupabaseConfigured, supabase } from '../services/supabase';
 import {
-  apiRequestAdminOtp,
-  apiRequestLoginOtp,
-  apiRequestRegistrationOtp,
-  apiVerifyAdminOtp,
-  apiVerifyLoginOtp,
-  apiVerifyRegistrationOtp,
-  fetchMyProfile,
-  fetchMySubmission,
-  verifyAdminClaimOnServer,
+  adminSignIn,
+  adminSignOut,
+  apiRegisterPlayer,
+  checkCurrentAdminSession,
 } from '../services/submissionService';
-import { AuthContext, isEligibleCollegeEmail, normalizeEmail } from './authStore';
+import { AuthContext } from './authStore';
+
+const PLAYER_STORAGE_KEY = 'smart_cart_player_v2';
+
+function loadSavedPlayer() {
+  try {
+    const raw = localStorage.getItem(PLAYER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [profile, setProfile] = useState(null);
-  const [existingSubmission, setExistingSubmission] = useState(null);
+  const [player, setPlayer] = useState(loadSavedPlayer);
+  const [adminUser, setAdminUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [loading, setLoading] = useState(isFirebaseConfigured);
-  const [authError, setAuthError] = useState('');
+  const [loading, setLoading] = useState(isSupabaseConfigured);
   const [loginModalState, setLoginModalState] = useState({
     open: false,
-    mode: 'register',
     reason: '',
     onSuccess: null,
   });
 
-  const hydrateUser = useCallback(async (firebaseUser) => {
-    if (!firebaseUser) {
-      setUser(null);
-      setProfile(null);
-      setExistingSubmission(null);
-      setIsAdmin(false);
-      return { ok: false };
-    }
-
-    const tokenResult = await firebaseUser.getIdTokenResult(true);
-    const emailLower = normalizeEmail(tokenResult.claims?.email || firebaseUser.email);
-    const verified = tokenResult.claims?.email_verified === true || firebaseUser.emailVerified === true;
-    const hasAdminClaim =
-      verified && tokenResult.claims?.admin === true && tokenResult.claims?.role === 'admin';
-
-    if (!hasAdminClaim && (!verified || !isEligibleCollegeEmail(emailLower))) {
-      await signOut(auth);
-      setUser(null);
-      setProfile(null);
-      setExistingSubmission(null);
-      setIsAdmin(false);
-      const msg = `Only verified college accounts ending in ${ALLOWED_EMAIL_DOMAIN} are allowed.`;
-      setAuthError(msg);
-      return { ok: false, error: msg };
-    }
-
-    setUser(firebaseUser);
-    setAuthError('');
-
-    if (hasAdminClaim) {
-      try {
-        await verifyAdminClaimOnServer();
-        setIsAdmin(true);
-      } catch {
-        setIsAdmin(false);
-      }
-    } else {
-      setIsAdmin(false);
-    }
-
-    if (isEligibleCollegeEmail(emailLower)) {
-      try {
-        const myProfile = await fetchMyProfile(firebaseUser.uid);
-        setProfile(myProfile);
-        if (myProfile?.hasSubmitted) {
-          const sub = await fetchMySubmission(firebaseUser.uid);
-          setExistingSubmission(sub);
-        } else {
-          setExistingSubmission(null);
-        }
-      } catch {
-        setProfile(null);
-      }
-    }
-
-    return { ok: true, isAdmin: hasAdminClaim, user: firebaseUser };
-  }, []);
-
+  // Persist current participant details locally (DB remains authoritative)
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) return undefined;
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      try {
-        await hydrateUser(fbUser);
-      } finally {
-        setLoading(false);
-      }
-    });
-    return unsub;
-  }, [hydrateUser]);
+    try {
+      if (player) localStorage.setItem(PLAYER_STORAGE_KEY, JSON.stringify(player));
+      else localStorage.removeItem(PLAYER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [player]);
 
-  const finishCustomTokenSignIn = useCallback(
-    async (customToken) => {
-      const cred = await signInWithCustomToken(auth, customToken);
-      const res = await hydrateUser(cred.user);
-      if (res.ok) {
-        const cb = loginModalState.onSuccess;
-        setLoginModalState({ open: false, mode: 'register', reason: '', onSuccess: null });
-        if (typeof cb === 'function') cb(res.user);
-      }
-      return res;
-    },
-    [hydrateUser, loginModalState.onSuccess]
-  );
+  // Listen for Supabase Auth session (used exclusively for /admin)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return undefined;
+    let active = true;
 
-  const requestRegisterOtp = useCallback(async ({ fullName, rollNumber, email }) => {
-    setAuthError('');
-    return apiRequestRegistrationOtp({ fullName, rollNumber, email });
-  }, []);
+    checkCurrentAdminSession()
+      .then(({ user, isAdmin: ok }) => {
+        if (!active) return;
+        setAdminUser(ok ? user : null);
+        setIsAdmin(ok);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-  const completeRegisterOtp = useCallback(
-    async ({ email, otp }) => {
-      setAuthError('');
-      const data = await apiVerifyRegistrationOtp({ email, otp });
-      return finishCustomTokenSignIn(data.customToken);
-    },
-    [finishCustomTokenSignIn]
-  );
-
-  const requestSignInOtp = useCallback(async ({ email }) => {
-    setAuthError('');
-    return apiRequestLoginOtp({ email });
-  }, []);
-
-  const completeSignInOtp = useCallback(
-    async ({ email, otp }) => {
-      setAuthError('');
-      const data = await apiVerifyLoginOtp({ email, otp });
-      return finishCustomTokenSignIn(data.customToken);
-    },
-    [finishCustomTokenSignIn]
-  );
-
-  const requestAdminSignInOtp = useCallback(async ({ email }) => {
-    setAuthError('');
-    return apiRequestAdminOtp({ email });
-  }, []);
-
-  const completeAdminSignInOtp = useCallback(
-    async ({ email, otp }) => {
-      setAuthError('');
-      const data = await apiVerifyAdminOtp({ email, otp });
-      return finishCustomTokenSignIn(data.customToken);
-    },
-    [finishCustomTokenSignIn]
-  );
-
-  const logout = useCallback(async () => {
-    if (auth) await signOut(auth);
-    setUser(null);
-    setProfile(null);
-    setExistingSubmission(null);
-    setIsAdmin(false);
-    setAuthError('');
-  }, []);
-
-  const refreshSubmissionStatus = useCallback(
-    async (receipt) => {
-      if (receipt) {
-        setExistingSubmission(receipt);
-        setProfile((prev) => ({
-          ...(prev || {}),
-          hasSubmitted: true,
-          participationStatus: 'Submitted',
-          officialSubmissionId: receipt.submissionId,
-        }));
+    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!session?.user) {
+        if (active) {
+          setAdminUser(null);
+          setIsAdmin(false);
+        }
         return;
       }
-      if (user && isFirebaseConfigured) {
-        const sub = await fetchMySubmission(user.uid);
-        setExistingSubmission(sub);
-        if (sub) {
-          setProfile((prev) => ({
-            ...(prev || {}),
-            hasSubmitted: true,
-            participationStatus: 'Submitted',
-            officialSubmissionId: sub.submissionId,
-          }));
-        }
+      const { user, isAdmin: ok } = await checkCurrentAdminSession();
+      if (active) {
+        setAdminUser(ok ? user : null);
+        setIsAdmin(ok);
       }
-    },
-    [user]
-  );
+    });
 
-  const openLoginModal = useCallback(
-    ({ mode = 'register', reason = '', onSuccess = null } = {}) => {
-      setAuthError('');
-      setLoginModalState({ open: true, mode, reason, onSuccess });
-    },
-    []
-  );
-
-  const closeLoginModal = useCallback(() => {
-    setLoginModalState({ open: false, mode: 'register', reason: '', onSuccess: null });
+    return () => {
+      active = false;
+      sub?.subscription?.unsubscribe();
+    };
   }, []);
 
+  const registerPlayer = useCallback(
+    async ({ name, rollNo, email }) => {
+      const res = await apiRegisterPlayer({ name, rollNo, email });
+      const p = res.player;
+      setPlayer(p);
+      const cb = loginModalState.onSuccess;
+      setLoginModalState({ open: false, reason: '', onSuccess: null });
+      if (typeof cb === 'function') cb(p);
+      return res;
+    },
+    [loginModalState.onSuccess]
+  );
+
+  const updatePlayerRecord = useCallback((savedRecord) => {
+    if (!savedRecord) return;
+    setPlayer((prev) => ({
+      ...(prev || {}),
+      ...savedRecord,
+      has_submitted: true,
+    }));
+  }, []);
+
+  const clearPlayer = useCallback(() => {
+    setPlayer(null);
+  }, []);
+
+  const signInAdmin = useCallback(async (email, password) => {
+    const user = await adminSignIn(email, password);
+    setAdminUser(user);
+    setIsAdmin(true);
+    return user;
+  }, []);
+
+  const signOutAdmin = useCallback(async () => {
+    await adminSignOut();
+    setAdminUser(null);
+    setIsAdmin(false);
+  }, []);
+
+  const openLoginModal = useCallback(({ reason = '', onSuccess = null } = {}) => {
+    setLoginModalState({ open: true, reason, onSuccess });
+  }, []);
+
+  const closeLoginModal = useCallback(() => {
+    setLoginModalState({ open: false, reason: '', onSuccess: null });
+  }, []);
+
+  const existingSubmission = player?.has_submitted
+    ? {
+        id: player.id,
+        name: player.name,
+        roll_no: player.roll_no,
+        email: player.email,
+        score: player.score,
+        completion_time_sec: player.completion_time_sec,
+        final_bill: player.final_bill,
+        remaining_budget: player.remaining_budget,
+        status: player.status,
+        is_valid: player.is_valid,
+        submitted_at: player.submitted_at,
+      }
+    : null;
+
   const value = {
-    user,
-    profile,
-    existingSubmission,
+    player,
+    user: adminUser,
     isAdmin,
     loading,
-    authError,
-    isFirebaseConfigured,
+    existingSubmission,
+    isSupabaseConfigured,
     allowedDomain: ALLOWED_EMAIL_DOMAIN,
-    requestRegisterOtp,
-    completeRegisterOtp,
-    requestSignInOtp,
-    completeSignInOtp,
-    requestAdminSignInOtp,
-    completeAdminSignInOtp,
-    logout,
+    registerPlayer,
+    updatePlayerRecord,
+    clearPlayer,
+    signInAdmin,
+    signOutAdmin,
     openLoginModal,
     closeLoginModal,
     loginModalState,
-    refreshSubmissionStatus,
-    clearAuthError: () => setAuthError(''),
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

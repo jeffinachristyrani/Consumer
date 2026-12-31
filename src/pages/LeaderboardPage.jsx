@@ -3,17 +3,17 @@ import { Link } from 'react-router-dom';
 import { NavAuthControls } from '../components/auth/NavAuthControls';
 import { ArrowLeftIcon, BasketIcon } from '../components/common/Icons';
 import { CatShopkeeper } from '../components/mascot/CatShopkeeper';
-import { isFirebaseConfigured } from '../services/firebase';
 import { subscribePublicTopFive } from '../services/submissionService';
+import { isSupabaseConfigured } from '../services/supabase';
 import { formatDuration } from '../utils/formatting';
 
 export function LeaderboardPage() {
   const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(isFirebaseConfigured);
+  const [loading, setLoading] = useState(isSupabaseConfigured);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!isFirebaseConfigured) return undefined;
+    if (!isSupabaseConfigured) return undefined;
     const unsub = subscribePublicTopFive(
       (data) => {
         setRows(data);
@@ -65,16 +65,16 @@ export function LeaderboardPage() {
             Top 5 Smart Shoppers
           </h1>
           <p className="lb-subtitle">
-            Ranked by <strong>highest total points</strong>, with{' '}
-            <strong>shortest validated completion time</strong> as the tie-breaker.
+            Ranked by <strong>highest first score</strong>, with{' '}
+            <strong>shortest completion time</strong> as the tie-breaker.
             Only valid completed missions qualify.
           </p>
         </section>
 
         <section className="lb-card" aria-label="Public top five leaderboard">
-          {!isFirebaseConfigured && (
+          {!isSupabaseConfigured && (
             <div className="checkout-notice checkout-notice--info" style={{ marginBottom: 18 }}>
-              Live rankings will appear here once Firebase is connected and valid participant submissions are received.
+              Live rankings will appear here once Supabase is configured in <code>.env</code> and <code>supabase/schema.sql</code> is run.
             </div>
           )}
 
