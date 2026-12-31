@@ -24,6 +24,7 @@ export function LoginModal() {
   const [rollNumber, setRollNumber] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [errorMessage, setErrorMessage] = useState('');
+  const [suggestSignIn, setSuggestSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -41,11 +42,13 @@ export function LoginModal() {
     setTab(nextTab);
     setFieldErrors({});
     setErrorMessage('');
+    setSuggestSignIn(false);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setSuggestSignIn(false);
     const errs = {};
     const cleanName = fullName.trim().replace(/\s+/g, ' ');
     const normEmail = normalizeEmail(email);
@@ -89,7 +92,14 @@ export function LoginModal() {
       setEmail('');
       setRollNumber('');
     } catch (err) {
-      setErrorMessage(err?.message || (tab === 'signin' ? 'Sign in failed.' : 'Registration failed.'));
+      const code = err?.code || '';
+      const isDuplicate =
+        tab === 'register' &&
+        ['already_exists', 'duplicate_email', 'duplicate_roll', 'duplicate'].includes(code);
+      setSuggestSignIn(isDuplicate);
+      setErrorMessage(
+        err?.message || (tab === 'signin' ? 'Sign in failed.' : 'Registration failed.')
+      );
     } finally {
       setBusy(false);
     }
@@ -208,7 +218,18 @@ export function LoginModal() {
           </div>
 
           {errorMessage && (
-            <div className="checkout-notice checkout-notice--warn">{errorMessage}</div>
+            <div className="checkout-notice checkout-notice--warn" style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+              <span>{errorMessage}</span>
+              {suggestSignIn && (
+                <button
+                  type="button"
+                  className="sc-btn sc-btn--sm sc-btn--butter"
+                  onClick={() => switchTab('signin')}
+                >
+                  Switch to Sign In
+                </button>
+              )}
+            </div>
           )}
 
           <div style={{ marginTop: 6, display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>

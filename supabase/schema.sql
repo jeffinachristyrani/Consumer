@@ -192,23 +192,12 @@ begin
   select * into v_by_email from public.players where email = v_email;
   select * into v_by_roll from public.players where roll_no = v_roll;
 
-  -- Existing exact match (same email AND same roll_no) -> allow replay/resume without duplicating
+  -- Already registered (same email AND roll number) -> ask user to sign in instead
   if v_by_email.id is not null and v_by_roll.id is not null and v_by_email.id = v_by_roll.id then
     return jsonb_build_object(
-      'ok', true,
-      'is_new', false,
-      'player', jsonb_build_object(
-        'id', v_by_email.id,
-        'name', v_by_email.name,
-        'roll_no', v_by_email.roll_no,
-        'email', v_by_email.email,
-        'has_submitted', v_by_email.has_submitted,
-        'score', v_by_email.score,
-        'completion_time_sec', v_by_email.completion_time_sec,
-        'final_bill', v_by_email.final_bill,
-        'status', v_by_email.status,
-        'is_valid', v_by_email.is_valid
-      )
+      'ok', false,
+      'code', 'already_exists',
+      'message', 'These details already exist. Please sign in instead.'
     );
   end if;
 
@@ -217,7 +206,7 @@ begin
     return jsonb_build_object(
       'ok', false,
       'code', 'duplicate_email',
-      'message', 'This college email is already registered with another roll number.'
+      'message', 'This college email already exists. Please sign in instead.'
     );
   end if;
 
@@ -226,7 +215,7 @@ begin
     return jsonb_build_object(
       'ok', false,
       'code', 'duplicate_roll',
-      'message', 'This college roll number is already registered with another email.'
+      'message', 'This roll number already exists. Please sign in instead.'
     );
   end if;
 
