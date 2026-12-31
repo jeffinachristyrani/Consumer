@@ -260,6 +260,73 @@ exception
 end;
 $$;
 
+-- 5b) RPC: Participant Sign-In (Email as username + Roll Number as password)
+create or replace function public.login_player(
+  p_email text,
+  p_roll_no text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_email text := public.normalize_email(p_email);
+  v_roll text := public.normalize_roll(p_roll_no);
+  v_player public.players%rowtype;
+begin
+  if v_email !~* '^[^@\s]+@mepcoeng\.ac\.in$' then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'invalid_email',
+      'message', 'Please enter a valid college email ending in @mepcoeng.ac.in.'
+    );
+  end if;
+
+  if v_roll = '' then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'invalid_roll',
+      'message', 'Please enter your college roll number as your password.'
+    );
+  end if;
+
+  select * into v_player from public.players where email = v_email;
+
+  if v_player.id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'not_found',
+      'message', 'No account found for this email. Please Register first.'
+    );
+  end if;
+
+  if v_player.roll_no <> v_roll then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'wrong_credentials',
+      'message', 'Email ID and Roll Number do not match.'
+    );
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'player', jsonb_build_object(
+      'id', v_player.id,
+      'name', v_player.name,
+      'roll_no', v_player.roll_no,
+      'email', v_player.email,
+      'has_submitted', v_player.has_submitted,
+      'score', v_player.score,
+      'completion_time_sec', v_player.completion_time_sec,
+      'final_bill', v_player.final_bill,
+      'status', v_player.status,
+      'is_valid', v_player.is_valid
+    )
+  );
+end;
+$$;
+
 -- 6) RPC: Compute Score Server-Side & Insert FIRST Score ONLY
 --    Users may replay unlimited times; the server computes a practice score
 --    for every run, BUT only their FIRST score is persisted in public.players!
@@ -594,7 +661,25 @@ as $$
   limit 5;
 $$;
 
--- 8) Grant EXECUTE ONLY on safe public RPCs (direct table reads stay locked to admins)
+-- 8) Table & Function Grants (RLS still enforces admin-only access on tables!)
+grant usage on schema public to anon, authenticated;
+
+-- Public RPCs callable by participants (anon) & admins (authenticated)
 grant execute on function public.register_player(text, text, text) to anon, authenticated;
+grant execute on function public.login_player(text, text) to anon, authenticated;
 grant execute on function public.submit_first_score(text, text, text, jsonb, integer) to anon, authenticated;
 grant execute on function public.get_public_leaderboard() to anon, authenticated;
+grant execute on function public.is_admin() to authenticated;
+
+-- Authenticated table privileges (strictly gated by RLS policies above:
+-- only emails present in public.admin_users can actually read/modify rows)
+grant select, update, delete on table public.players to authenticated;
+grant select on table public.admin_users to authenticated;
+grant select, insert, update, delete on table public.game_config to authenticated;
+grant select on table public.product_scoring to authenticated;
+
+-- Explicitly ensure anon cannot read/write tables directly
+revoke all on table public.players from anon;
+revoke all on table public.admin_users from anon;
+revoke all on table public.game_config from anon;
+revoke all on table public.product_scoring from anon;

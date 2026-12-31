@@ -3,6 +3,7 @@ import { ALLOWED_EMAIL_DOMAIN, isSupabaseConfigured, supabase } from '../service
 import {
   adminSignIn,
   adminSignOut,
+  apiLoginPlayer,
   apiRegisterPlayer,
   checkCurrentAdminSession,
 } from '../services/submissionService';
@@ -89,6 +90,19 @@ export function AuthProvider({ children }) {
     [loginModalState.onSuccess]
   );
 
+  const signInPlayer = useCallback(
+    async ({ email, rollNo }) => {
+      const res = await apiLoginPlayer({ email, rollNo });
+      const p = res.player;
+      setPlayer(p);
+      const cb = loginModalState.onSuccess;
+      setLoginModalState({ open: false, reason: '', onSuccess: null });
+      if (typeof cb === 'function') cb(p);
+      return res;
+    },
+    [loginModalState.onSuccess]
+  );
+
   const updatePlayerRecord = useCallback((savedRecord) => {
     if (!savedRecord) return;
     setPlayer((prev) => ({
@@ -148,6 +162,7 @@ export function AuthProvider({ children }) {
     isSupabaseConfigured,
     allowedDomain: ALLOWED_EMAIL_DOMAIN,
     registerPlayer,
+    signInPlayer,
     updatePlayerRecord,
     clearPlayer,
     signInAdmin,

@@ -40,6 +40,23 @@ export async function apiRegisterPlayer({ name, rollNo, email }) {
   return data;
 }
 
+export async function apiLoginPlayer({ email, rollNo }) {
+  ensureSupabase();
+  const { data, error } = await supabase.rpc('login_player', {
+    p_email: email,
+    p_roll_no: rollNo,
+  });
+  if (error) {
+    throw new Error(error.message || 'Could not sign in.');
+  }
+  if (!data?.ok) {
+    const err = new Error(data?.message || 'Invalid email or roll number.');
+    err.code = data?.code || 'login_error';
+    throw err;
+  }
+  return data;
+}
+
 export async function apiSubmitFirstScore({
   name,
   rollNo,
@@ -123,9 +140,17 @@ export async function adminSignIn(email, password) {
   if (error) throw new Error(error.message || 'Admin sign-in failed.');
 
   const { data: isAdmin, error: checkErr } = await supabase.rpc('is_admin');
-  if (checkErr || !isAdmin) {
+  if (checkErr) {
     await supabase.auth.signOut();
-    throw new Error('This account is not authorised in public.admin_users.');
+    throw new Error(
+      `Admin verification RPC failed: ${checkErr.message}. Run the SQL grants in supabase/schema.sql.`
+    );
+  }
+  if (!isAdmin) {
+    await supabase.auth.signOut();
+    throw new Error(
+      `The email "${data.user?.email}" is not listed in public.admin_users. Add it in Supabase SQL Editor and try again.`
+    );
   }
   return data.user;
 }

@@ -19,7 +19,7 @@ export function NavAuthControls() {
           onClick={() => openLoginModal()}
         >
           <ShieldIcon size={17} />
-          Enter Details
+          Sign In
         </button>
       </div>
     );
@@ -34,11 +34,11 @@ export function NavAuthControls() {
           Admin
         </Link>
       )}
-      <div className="nav-user-pill" title={`${player.name} • ${player.roll_no} • ${player.email}`}>
+      <div className="nav-user-pill" title={`${player.name} • ${player.email}`}>
         <span className="nav-user-avatar">{initial}</span>
         <div className="nav-user-text">
           <span className="nav-user-name">{player.name}</span>
-          <span className="nav-user-email">{player.roll_no}</span>
+          <span className="nav-user-email">{player.email}</span>
         </div>
       </div>
       <button
@@ -46,7 +46,7 @@ export function NavAuthControls() {
         className="sc-btn sc-btn--sm sc-btn--ghost"
         onClick={clearPlayer}
       >
-        Switch
+        Sign Out
       </button>
     </div>
   );
