@@ -1,0 +1,75 @@
+{
+  "helplineNumber": "1915",
+  "strategies": [
+    {
+      "id": "unit-price-comparison",
+      "order": 1,
+      "strategy": "Unit-price comparison",
+      "learningOutcome": "Compare per 100 g, 100 ml or piece",
+      "howGameTestsIt": "Different effective unit prices in each category"
+    },
+    {
+      "id": "mrp-verification",
+      "order": 2,
+      "strategy": "MRP verification",
+      "learningOutcome": "A packaged item must not be sold above MRP",
+      "howGameTestsIt": "Red products with a higher price sticker"
+    },
+    {
+      "id": "discount-verification",
+      "order": 3,
+      "strategy": "Discount verification",
+      "learningOutcome": "A large percentage off can still be costly",
+      "howGameTestsIt": "Yellow products inflate MRP then discount it"
+    },
+    {
+      "id": "multi-buy-calculation",
+      "order": 4,
+      "strategy": "Multi-buy calculation",
+      "learningOutcome": "Check the total paid and whether you need two",
+      "howGameTestsIt": "Yellow two-pack offers"
+    },
+    {
+      "id": "expiry-inspection",
+      "order": 5,
+      "strategy": "Expiry inspection",
+      "learningOutcome": "Read packed-on and best-before dates",
+      "howGameTestsIt": "Expired red products"
+    },
+    {
+      "id": "label-awareness",
+      "order": 6,
+      "strategy": "Label awareness",
+      "learningOutcome": "Check packer, quantity, ingredients and MRP",
+      "howGameTestsIt": "Red products with missing details"
+    },
+    {
+      "id": "needs-vs-wants",
+      "order": 7,
+      "strategy": "Needs vs wants",
+      "learningOutcome": "Buy only what the mission asks for",
+      "howGameTestsIt": "Add distractor items to the shelves"
+    },
+    {
+      "id": "quality-vs-price",
+      "order": 8,
+      "strategy": "Quality vs price",
+      "learningOutcome": "A useful feature may justify a small premium",
+      "howGameTestsIt": "Blue options"
+    },
+    {
+      "id": "misleading-advertising",
+      "order": 9,
+      "strategy": "Misleading advertising",
+      "learningOutcome": "Question absolute or miracle claims",
+      "howGameTestsIt": "Red claim products"
+    },
+    {
+      "id": "consumer-rights-and-redressal",
+      "order": 10,
+      "strategy": "Consumer rights and redressal",
+      "learningOutcome": "Keep the bill; National Consumer Helpline is 1915",
+      "howGameTestsIt": "Show in the final learning report"
+    }
+  ]
+}

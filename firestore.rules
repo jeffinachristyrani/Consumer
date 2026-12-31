@@ -1,0 +1,278 @@
+rules_version = '2';
+
+// =============================================================================
+// SMART CART — Consumer Awareness Game
+// Cloud Firestore Security Rules (Prototype — review & test before production)
+// Architecture: Email OTP Authentication via Firebase Custom Tokens
+// =============================================================================
+//
+// Assumed Data Model
+// =============================================================================
+//
+// Collection: /participants/{uid}
+// Document ID: Firebase Auth UID of the participant
+// Access:
+//   - read:  Admin (custom claims: admin == true && role == 'admin') OR
+//            owning verified @mepcoeng.ac.in participant
+//   - write: Denied (Cloud Functions / Admin SDK only — created/updated after
+//            Email OTP verification and uniqueness locking)
+// Fields (server-managed; contains PII):
+//   - uid: string (required, immutable)
+//   - email: string (required, immutable, <= 254 chars, lowercase @mepcoeng.ac.in)
+//   - rollNumber: string (required, immutable, unique via /rollLocks)
+//   - displayName: string (required)
+//   - department: string (optional)
+//   - hasSubmitted: bool (server-managed)
+//   - officialSubmissionId: string (optional, server-managed)
+//   - registeredAt: timestamp (required, immutable)
+//   - lastLoginAt: timestamp (required)
+//
+// Collection: /emailLocks/{emailKey}
+// Document ID: Normalized email key for uniqueness locking
+// Access:
+//   - read, write: Denied (Cloud Functions / Admin SDK only)
+//
+// Collection: /rollLocks/{rollKey}
+// Document ID: Normalized roll number key for uniqueness locking
+// Access:
+//   - read, write: Denied (Cloud Functions / Admin SDK only)
+//
+// Collection: /submissionLocks/{emailKey}
+// Document ID: Normalized email key for one-submission-per-email locking
+// Access:
+//   - read, write: Denied (Cloud Functions / Admin SDK only)
+//
+// Collection: /otpChallenges/{challengeKey}
+// Document ID: Hashed/normalized Email OTP challenge key
+// Access:
+//   - read, write: Denied (Cloud Functions / Admin SDK only)
+//
+// Collection: /rateLimits/{limitKey}
+// Document ID: Scoped rate-limit bucket key
+// Access:
+//   - read, write: Denied (Cloud Functions / Admin SDK only)
+//
+// Collection: /progress/{uid}
+// Document ID: Firebase Auth UID of the participant
+// Access:
+//   - read:  Admin OR owning verified @mepcoeng.ac.in participant
+//   - write: Denied (Cloud Functions / Admin SDK only — saveGameProgress /
+//            startMissionSession ensures serverStartedAt cannot be forged)
+// Fields (server-managed):
+//   - items: list (saved basket line items)
+//   - serverStartedAt: timestamp (immutable, set by server)
+//   - updatedAt: timestamp
+//
+// Collection: /submissions/{uid}
+// Document ID: Firebase Auth UID of the participant
+// Access:
+//   - read:  Admin OR owning verified @mepcoeng.ac.in participant
+//   - write: Denied (Cloud Functions / Admin SDK only — enforces server-side
+//            scoring, domain validation, and duplicate prevention)
+// Fields (server-managed):
+//   - Official validated submission & score breakdown
+//
+// Collection: /publicLeaderboard/{uid}
+// Document ID: Firebase Auth UID of the participant
+// Access:
+//   - list:  Admin OR public queries strictly capped at limit <= 5
+//            (prevents scraping the full leaderboard)
+//   - get:   Admin only (public UI queries top 5 via list only)
+//   - write: Denied (Cloud Functions / Admin SDK only)
+// Fields (strictly sanitized public projection — NO email, NO rollNumber,
+//         NO items, NO bill):
+//   - displayName: string
+//   - totalPoints: number
+//   - completionTimeSec: number
+//   - submittedAt: timestamp
+//
+// Collection: /private/{document=**}
+// Purpose: /private/answerKey, raw catalog, rating reasons, scoring secrets
+// Access:
+//   - read, write: Denied (Cloud Functions / Admin SDK only)
+//
+// Collection: /config/{docId}
+// Purpose: Public non-secret mission configuration (title, description, budget,
+//          requiredCategories, scoring, allowedEmailDomain). MUST NOT contain
+//          secrets, answer keys, ratings, SMTP credentials, or admin lists.
+// Access:
+//   - read:  Public (explicitly requested non-secret mission config)
+//   - write: Admin only, with baseline schema/size/secret-key guardrails
+//
+// All other paths: Default deny (read, write: false).
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    // True when the request comes from an authenticated Firebase user.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // True when the user is signed in, has a verified email claim issued by
+    // the server (custom token flow), and belongs to @mepcoeng.ac.in.
+    // RE2-safe and bounded to RFC-5321 max email length (254 chars).
+    function isVerifiedParticipant() {
+      return request.auth != null
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') is string
+        && request.auth.token.get('email', '').size() <= 254
+        && request.auth.token.get('email', '').lower().matches('^[^@\\s]+@mepcoeng\\.ac\\.in$');
+    }
+
+    // True when the user has a verified email AND server-issued custom claims
+    // `admin == true` AND `role == 'admin'`. Never trust client-writable
+    // Firestore fields or frontend email lists for admin authority.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('admin', false) == true
+        && request.auth.token.get('role', '') == 'admin';
+    }
+
+    // True when the authenticated user matches the path document ID.
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Validates optional string field bounds when present in data.
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // =========================================================================
+    // Domain Validators (called in both create and update rules)
+    // =========================================================================
+
+    // Baseline guardrails for admin writes to public /config/{docId} documents.
+    // Blocks accidental publication of secret keys (answerKey, ratings, smtp,
+    // secret, adminEmails) and enforces type & size bounds on config fields.
+    function isValidConfigDoc(data) {
+      return data is map
+        && data.keys().size() > 0
+        && data.keys().size() <= 40
+        && !data.keys().hasAny([
+          'answerKey',
+          'answers',
+          'ratings',
+          'smtp',
+          'smtpUser',
+          'smtpPassword',
+          'secret',
+          'secrets',
+          'adminEmails',
+          'apiKey',
+          'privateKey',
+          'password'
+        ])
+        && (!('title' in data) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 200))
+        && isValidOptionalString(data, 'description', 2000)
+        && (!('budget' in data) || (data.budget is number && data.budget > 0 && data.budget <= 1000000))
+        && (!('requiredCategories' in data) || (data.requiredCategories is list && data.requiredCategories.size() > 0 && data.requiredCategories.size() <= 50))
+        && (!('scoring' in data) || (data.scoring is map && data.scoring.keys().size() <= 20))
+        && isValidOptionalString(data, 'allowedEmailDomain', 100)
+        && isValidOptionalString(data, 'gameDate', 32)
+        && isValidOptionalString(data, 'gameDateNote', 500)
+        && (!('isProvisionalGameDate' in data) || data.isProvisionalGameDate is bool)
+        && isValidOptionalString(data, 'helplineNumber', 30)
+        && isValidOptionalString(data, 'missionId', 100)
+        && (!('defaultMission' in data) || (data.defaultMission is map && data.defaultMission.keys().size() <= 20))
+        && (!('catalogueSummary' in data) || (data.catalogueSummary is map && data.catalogueSummary.keys().size() <= 20))
+        && (!('categories' in data) || (data.categories is list && data.categories.size() <= 100))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // /participants/{uid}
+    // Contains PII (email, rollNumber, displayName). Created and updated ONLY
+    // by Cloud Functions (Admin SDK) after OTP verification & locking.
+    match /participants/{uid} {
+      allow read: if isAdmin() || (isVerifiedParticipant() && isOwner(uid));
+      allow write: if false;
+    }
+
+    // Server-only uniqueness locks, OTP challenges, and rate-limit buckets.
+    // Accessed exclusively by Cloud Functions (Admin SDK).
+    match /emailLocks/{emailKey} {
+      allow read, write: if false;
+    }
+
+    match /rollLocks/{rollKey} {
+      allow read, write: if false;
+    }
+
+    match /submissionLocks/{emailKey} {
+      allow read, write: if false;
+    }
+
+    match /otpChallenges/{challengeKey} {
+      allow read, write: if false;
+    }
+
+    match /rateLimits/{limitKey} {
+      allow read, write: if false;
+    }
+
+    // /progress/{uid}
+    // Saved shopping progress & immutable serverStartedAt timestamp.
+    // Written exclusively via Cloud Functions so serverStartedAt cannot be forged.
+    match /progress/{uid} {
+      allow read: if isAdmin() || (isVerifiedParticipant() && isOwner(uid));
+      allow write: if false;
+    }
+
+    // /submissions/{uid}
+    // Official validated submissions & score breakdowns.
+    // Written exclusively by Cloud Functions (Admin SDK).
+    match /submissions/{uid} {
+      allow read: if isAdmin() || (isVerifiedParticipant() && isOwner(uid));
+      allow write: if false;
+    }
+
+    // /publicLeaderboard/{uid}
+    // Strictly sanitized public projection (displayName, totalPoints,
+    // completionTimeSec, submittedAt — NO email, rollNumber, items, or bill).
+    // Written exclusively by Cloud Functions (Admin SDK).
+    // Public list queries are strictly capped at limit <= 5 at the DB level.
+    match /publicLeaderboard/{uid} {
+      allow list: if isAdmin()
+        || (request.query.limit != null
+            && request.query.limit is int
+            && request.query.limit > 0
+            && request.query.limit <= 5);
+      allow get: if isAdmin();
+      allow write: if false;
+    }
+
+    // /private/{document=**}
+    // Private answer key, raw catalog, and rating reasons — Admin SDK only.
+    match /private/{document=**} {
+      allow read, write: if false;
+    }
+
+    // /config/{docId}
+    // Public non-secret mission configuration.
+    // Writable only by verified admins with both admin == true and role == 'admin'.
+    match /config/{docId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidConfigDoc(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Default Deny — All Unmatched Paths & Subcollections
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

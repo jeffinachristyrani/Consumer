@@ -1,0 +1,185 @@
+{
+  "gameDate": "2027-01-15",
+  "gameDateNote": "Provisional competition date from Implementation Notes!B2. Change here or in Firestore admin config without modifying product records.",
+  "isProvisionalGameDate": true,
+  "helplineNumber": "1915",
+  "allowedEmailDomain": "@mepcoeng.ac.in",
+  "scoring": {
+    "Green": 10,
+    "Blue": 8,
+    "Lavender": 5,
+    "Yellow": 2,
+    "Red": -5
+  },
+  "catalogueSummary": {
+    "totalCategories": 20,
+    "totalProducts": 100,
+    "optionsPerCategory": 5,
+    "allTwentyGreenTotal": 1655
+  },
+  "defaultMission": {
+    "missionId": "mission-smart-cart-1500",
+    "title": "Monthly Hostel & Kitchen Run",
+    "description": "Fill your basket with all 12 items on the list while staying within ₹1,500. Compare unit prices, inspect MRP and dates, and skip the distractor shelves!",
+    "requiredCategories": [
+      "rice",
+      "wheat-flour",
+      "toor-dal",
+      "cooking-oil",
+      "tea-powder",
+      "fruit-juice",
+      "jam",
+      "noodles",
+      "toothpaste",
+      "shampoo",
+      "detergent-powder",
+      "notebooks"
+    ],
+    "distractorCategoryCount": 8,
+    "greenBaselineTotal": 1336,
+    "budget": 1500,
+    "blueGivesFullPoints": false
+  },
+  "categories": [
+    {
+      "categoryKey": "rice",
+      "categoryLabel": "Rice",
+      "unit": "g",
+      "packSize": 1000,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "wheat-flour",
+      "categoryLabel": "Wheat Flour",
+      "unit": "g",
+      "packSize": 1000,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "toor-dal",
+      "categoryLabel": "Toor Dal",
+      "unit": "g",
+      "packSize": 500,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "sugar",
+      "categoryLabel": "Sugar",
+      "unit": "g",
+      "packSize": 1000,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "iodised-salt",
+      "categoryLabel": "Iodised Salt",
+      "unit": "g",
+      "packSize": 1000,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "cooking-oil",
+      "categoryLabel": "Cooking Oil",
+      "unit": "ml",
+      "packSize": 1000,
+      "unitPriceBasis": "per 100 ml"
+    },
+    {
+      "categoryKey": "milk-uht",
+      "categoryLabel": "Milk (UHT)",
+      "unit": "ml",
+      "packSize": 500,
+      "unitPriceBasis": "per 100 ml"
+    },
+    {
+      "categoryKey": "curd",
+      "categoryLabel": "Curd",
+      "unit": "g",
+      "packSize": 400,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "biscuits",
+      "categoryLabel": "Biscuits",
+      "unit": "g",
+      "packSize": 250,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "bread",
+      "categoryLabel": "Bread",
+      "unit": "g",
+      "packSize": 400,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "tea-powder",
+      "categoryLabel": "Tea Powder",
+      "unit": "g",
+      "packSize": 250,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "fruit-juice",
+      "categoryLabel": "Fruit Juice",
+      "unit": "ml",
+      "packSize": 1000,
+      "unitPriceBasis": "per 100 ml"
+    },
+    {
+      "categoryKey": "jam",
+      "categoryLabel": "Jam",
+      "unit": "g",
+      "packSize": 500,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "noodles",
+      "categoryLabel": "Noodles",
+      "unit": "g",
+      "packSize": 280,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "bath-soap",
+      "categoryLabel": "Bath Soap",
+      "unit": "g",
+      "packSize": 100,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "toothpaste",
+      "categoryLabel": "Toothpaste",
+      "unit": "g",
+      "packSize": 150,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "shampoo",
+      "categoryLabel": "Shampoo",
+      "unit": "ml",
+      "packSize": 180,
+      "unitPriceBasis": "per 100 ml"
+    },
+    {
+      "categoryKey": "detergent-powder",
+      "categoryLabel": "Detergent Powder",
+      "unit": "g",
+      "packSize": 1000,
+      "unitPriceBasis": "per 100 g"
+    },
+    {
+      "categoryKey": "notebooks",
+      "categoryLabel": "Notebooks",
+      "unit": "pcs",
+      "packSize": 6,
+      "unitPriceBasis": "per piece"
+    },
+    {
+      "categoryKey": "eggs",
+      "categoryLabel": "Eggs",
+      "unit": "pcs",
+      "packSize": 6,
+      "unitPriceBasis": "per piece"
+    }
+  ]
+}

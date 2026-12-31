@@ -1,0 +1,72 @@
+/* SMART CART — Design Tokens
+ * Cosy, hand-drawn illustrated supermarket palette
+ * Warm cream paper + pastel sage, butter yellow, peach & cocoa ink outlines
+ */
+
+:root {
+  /* Paper & Cream Surfaces */
+  --cream-bg: #faf3e4;
+  --cream-soft: #fff9ef;
+  --cream-card: #fffdf7;
+  --cream-deep: #f1e4cc;
+  --cream-border: #d9c5a7;
+
+  /* Pastel Supermarket Accents */
+  --sage-50: #ebf5ec;
+  --sage-200: #b9d7bc;
+  --sage-400: #7da982;
+  --sage-600: #4c7c57;
+  --sage-800: #2f5137;
+
+  --butter-50: #fff7d6;
+  --butter-200: #f9e18b;
+  --butter-400: #ecc04c;
+  --butter-700: #8c6212;
+
+  --peach-50: #feede3;
+  --peach-200: #f7c3a8;
+  --peach-400: #e58e69;
+  --coral-500: #d15b47;
+  --coral-50: #fdebe8;
+
+  --lavender-50: #f1ecf9;
+  --lavender-600: #5c497e;
+
+  --sky-100: #e3f0f5;
+  --sky-600: #3d6d82;
+
+  /* Wood Shelf Palette */
+  --shelf-back: #f5ead6;
+  --shelf-wall: #efe0c4;
+  --shelf-ledge-top: #d9ab7b;
+  --shelf-ledge-front: #bc8654;
+  --shelf-ledge-dark: #8e5f36;
+  --shelf-shadow: rgba(94, 62, 34, 0.22);
+
+  /* Cocoa Ink (warmer than pure black) */
+  --ink-900: #3b2b21;
+  --ink-700: #5c4637;
+  --ink-500: #826a58;
+  --ink-300: #b59e8b;
+
+  /* Typography */
+  --font-display: 'Fredoka', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Nunito', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Hand-drawn Slightly Imperfect Radii */
+  --radius-card: 20px 24px 18px 22px / 22px 18px 24px 20px;
+  --radius-btn: 16px 20px 18px 14px / 18px 14px 20px 16px;
+  --radius-pill: 999px;
+  --radius-tag: 8px 11px 9px 10px;
+
+  /* Tactile Ink Drop Shadows */
+  --shadow-ink-sm: 2px 2px 0 var(--ink-900);
+  --shadow-ink-md: 4px 4px 0 var(--ink-900);
+  --shadow-ink-lg: 6px 6px 0 rgba(59, 43, 33, 0.16);
+  --shadow-soft: 0 10px 28px rgba(90, 62, 36, 0.1);
+
+  /* Full-scale Desktop Layout */
+  --header-height: 82px;
+  --max-width: min(1600px, 94vw);
+  --market-max-width: min(1720px, 96vw);
+}

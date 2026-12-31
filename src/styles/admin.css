@@ -1,0 +1,268 @@
+/* SMART CART — Admin Dashboard Styles (Clean, Data-Oriented) */
+
+.admin-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-header {
+  background: var(--cream-soft);
+  border-bottom: 2.5px solid var(--ink-900);
+  box-shadow: 0 4px 18px rgba(59, 43, 33, 0.08);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.admin-header__inner {
+  max-width: var(--market-max-width);
+  margin: 0 auto;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-body {
+  max-width: var(--market-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: 26px 24px 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* Auth Gate Card */
+.admin-gate {
+  max-width: 560px;
+  width: 100%;
+  margin: 64px auto;
+  padding: 36px;
+  background: var(--cream-card);
+  border: 3px solid var(--ink-900);
+  border-radius: 26px;
+  box-shadow: var(--shadow-ink-lg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+/* KPI Grid */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.kpi-card {
+  background: var(--cream-card);
+  border: 2.5px solid var(--ink-900);
+  border-radius: var(--radius-card);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-ink-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kpi-card--sage { background: var(--sage-50); }
+.kpi-card--butter { background: var(--butter-50); }
+.kpi-card--peach { background: var(--peach-50); }
+.kpi-card--sky { background: var(--sky-100); }
+
+.kpi-card__label {
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-700);
+}
+
+.kpi-card__value {
+  font-family: var(--font-display);
+  font-size: 2.15rem;
+  font-weight: 700;
+  color: var(--ink-900);
+  line-height: 1.08;
+}
+
+.kpi-card__hint {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-500);
+}
+
+/* Admin Toolbar & Tabs */
+.admin-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.admin-tabs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Data Table Card */
+.admin-table-card {
+  background: var(--cream-card);
+  border: 2.5px solid var(--ink-900);
+  border-radius: 22px;
+  box-shadow: var(--shadow-ink-md);
+  overflow: hidden;
+}
+
+.admin-table-card__head {
+  padding: 16px 22px;
+  background: var(--cream-soft);
+  border-bottom: 2px solid var(--ink-900);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  min-width: 760px;
+}
+
+.admin-table th {
+  padding: 13px 16px;
+  background: var(--cream-deep);
+  border-bottom: 2px solid var(--ink-900);
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-900);
+  white-space: nowrap;
+}
+
+.admin-table td {
+  padding: 12px 16px;
+  border-bottom: 1.5px solid var(--cream-deep);
+  font-size: 0.93rem;
+  font-weight: 600;
+  color: var(--ink-900);
+  vertical-align: middle;
+}
+
+.admin-table tbody tr:hover {
+  background: var(--cream-soft);
+}
+
+.rank-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 2px solid var(--ink-900);
+  font-family: var(--font-display);
+  font-weight: 700;
+  background: var(--cream-soft);
+}
+
+.rank-badge--1 { background: var(--butter-200); }
+.rank-badge--2 { background: #e8ecef; }
+.rank-badge--3 { background: var(--peach-200); }
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  border: 1.5px solid;
+  white-space: nowrap;
+}
+
+.status-pill--valid {
+  background: var(--sage-50);
+  border-color: var(--sage-600);
+  color: var(--sage-800);
+}
+
+.status-pill--invalid {
+  background: var(--coral-50);
+  border-color: var(--coral-500);
+  color: #8f3728;
+}
+
+.status-pill--pending {
+  background: var(--butter-50);
+  border-color: var(--butter-700);
+  color: var(--butter-700);
+}
+
+/* Rating Breakdown Pills */
+.rating-strip {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rating-chip {
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  border: 1.5px solid var(--ink-900);
+}
+
+.rating-chip--Green { background: #c6efce; }
+.rating-chip--Blue { background: #bdd7ee; }
+.rating-chip--Lavender { background: #e2d5f5; }
+.rating-chip--Yellow { background: #fff2ac; }
+.rating-chip--Red { background: #f8b4b4; }
+
+.code-block {
+  width: 100%;
+  background: #2f241e;
+  color: #fdf6e9;
+  border-radius: 14px;
+  padding: 14px 16px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  text-align: left;
+  overflow-x: auto;
+}
+
+@media (max-width: 1040px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-body {
+    padding: 16px 14px 40px;
+  }
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-gate {
+    margin: 28px 14px;
+    padding: 24px;
+  }
+}

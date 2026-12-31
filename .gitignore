@@ -1,0 +1,63 @@
+# Dependencies
+node_modules/
+functions/node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+
+# Logs & debug files
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Local caches & deployment folders
+.firebase/
+.vercel/
+.eslintcache
+
+# Environment variables & secrets (keep .env.example)
+.env
+.env.*
+!.env.example
+*.local
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Private competition answer key & spoiler files (NEVER push to GitHub!)
+scripts/private/
+scripts/asset-manifest.json
+scripts/data-audit-report.json
+src/assets/products/product-catalogue.xlsx
+
+# Temporary QA / sample extraction files & empty scripts
+scripts/sample-preview/
+scripts/build-catalogue.py
+scripts/extract-sprites.py
+
+# Unused Vite starter template assets
+src/assets/hero.png
+src/assets/react.svg
+src/assets/vite.svg
+public/icons.svg
